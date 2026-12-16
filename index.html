@@ -1,0 +1,37 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="claude:search" content="محاكي تدريب قيادة الزوارق السريعة: العلامات الملاحية IALA، الإرساء، المناورات، الواقع الافتراضي">
+<title>محاكي تدريب الزوارق السريعة</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700;800;900&display=swap">
+<link rel="stylesheet" href="css/app.css">
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#0b2a3d">
+<link rel="icon" href="icons/icon-192.png">
+</head>
+<body>
+<canvas id="gl" tabindex="0"></canvas>
+<div id="loading"><div style="text-align:center"><b>محاكي تدريب الزوارق السريعة</b><span id="ldMsg">جارٍ تحميل المكتبات والمشهد…</span></div></div>
+<!-- المكتبات محلية في vendor/ (تعمل دون إنترنت في غرفة التدريب). لتنزيلها: tools/get-vendor.ps1 -->
+<script type="importmap">
+{ "imports": {
+  "three": "./vendor/three@0.160.0/build/three.module.js",
+  "three/addons/": "./vendor/three@0.160.0/examples/jsm/",
+  "lil-gui": "./vendor/lil-gui@0.19.2/dist/lil-gui.esm.min.js",
+  "iwer": "./vendor/iwer@2.9.2/build/iwer.module.js"
+} }
+</script>
+<script>
+  // شاشة التحميل بلغة المتدرب المحفوظة
+  try { var st = JSON.parse(localStorage.getItem('mbt.settings') || '{}'), lq = new URLSearchParams(location.search).get('lang');
+    if ((lq || st.lang) === 'en') { document.documentElement.lang = 'en'; document.documentElement.dir = 'ltr'; document.title = 'Fast Boat Training Simulator';
+      document.querySelector('#loading b').textContent = 'Fast Boat Training Simulator'; document.getElementById('ldMsg').textContent = 'Loading libraries and scene…'; } } catch (e) { }
+  window.addEventListener('error', function (e) { var l = document.getElementById('ldMsg'); if (l) l.textContent = 'خطأ: ' + (e.message || e); });
+  if (location.protocol === 'file:') document.getElementById('ldMsg').textContent = 'افتح المحاكي عبر خادم محلي: شغّل start.bat ثم افتح http://localhost:8080';
+</script>
+<script type="module" src="src/main.js" onerror="document.getElementById('ldMsg').textContent='تعذر تحميل المحاكي: تأكد من وجود مجلد vendor (شغّل tools/get-vendor.ps1) وأن التشغيل عبر خادم محلي أو HTTPS.'"></script>
+</body>
+</html>
