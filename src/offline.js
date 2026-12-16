@@ -11,7 +11,8 @@ export const Offline = {
     const h = location.hash;
     if (h.includes('selftest') || h.includes('voicebuild')) return; // لا نخزّن أثناء الفحص الآلي أو توليد الأصوات
     if (!('serviceWorker' in navigator) || !window.isSecureContext) { this.state = 'off'; this.reason = window.isSecureContext ? 'unsupported' : 'insecure'; return; }
-    this.state = 'wait'; this.emit();
+    // صفحة يخدمها عامل الخدمة بالفعل ⇒ الملفات مخزّنة (مهم عند الفتح دون شبكة، حين لا يكتمل فحص التحديث)
+    this.state = navigator.serviceWorker.controller ? 'ready' : 'wait'; this.emit();
     navigator.serviceWorker.addEventListener('message', e => {
       const m = e.data || {};
       if (m.type === 'sw-progress') { this.done = m.done; this.total = m.total; this.version = m.version; if (m.done >= m.total) this.state = 'ready'; this.emit(); }
@@ -20,7 +21,7 @@ export const Offline = {
     navigator.serviceWorker.register('sw.js').then(reg => {
       // عامل نشط مسبقًا ولا تحديث قيد التثبيت ⇒ المحاكي مخزّن بالفعل
       const settle = () => { if (reg.active && !reg.installing && !reg.waiting) { this.state = 'ready'; this.emit(); } };
-      settle(); reg.addEventListener('updatefound', () => { this.state = 'wait'; this.emit(); const w = reg.installing; w && w.addEventListener('statechange', () => { if (w.state === 'activated') { this.state = 'ready'; this.emit(); } if (w.state === 'redundant' && !reg.active) { this.state = 'error'; this.emit(); } }); });
+      settle(); reg.addEventListener('updatefound', () => { if (!navigator.serviceWorker.controller) this.state = 'wait'; this.emit(); const w = reg.installing; w && w.addEventListener('statechange', () => { if (w.state === 'activated') { this.state = 'ready'; this.emit(); } if (w.state === 'redundant' && !reg.active) { this.state = 'error'; this.emit(); } }); });
       // طلب تخزين دائم كي لا يمسح المتصفح الملفات عند امتلاء الذاكرة
       navigator.storage?.persist?.().catch(() => {});
     }).catch(err => { this.state = 'error'; this.reason = /SSL|certificate/i.test(String(err)) ? 'cert' : 'error'; this.err = String(err); this.emit(); });
