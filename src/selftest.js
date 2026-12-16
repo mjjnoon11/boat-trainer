@@ -2,7 +2,7 @@
 // يشمل: المكتبات والبيئة، المدخلات (لوحة المفاتيح ويد التحكم)، فيزياء الزورق، الصدمات وحساسية الأجسام،
 // إكمال كل تمرين بسائق آلي، الواجهات، وجلسة واقع افتراضي كاملة على نظارة Quest 3 محاكاة بمكتبة iwer (Meta، GitHub).
 import { T, EN, LANG } from './i18n.js';
-import { SAY, numWords, collectLines, lineKey } from './voice/lines.js';
+import { SAY, collectLines, lineKey } from './voice/lines.js';
 import * as THREE from 'three';
 import { S } from './settings.js';
 import { Records } from './training/assess.js';
@@ -201,13 +201,22 @@ export async function runSelfTest(app, opt = {}) {
     ui.menu(); const h1 = document.querySelector('#card h1').textContent;
     ok(T('نصوص الواجهة بلغة المتدرب', 'Interface text in the trainee language'), EN ? !/[\u0600-\u06FF]/.test(h1) : /[\u0600-\u06FF]/.test(h1), h1);
     const n = await Snd.loadVoices(), lines = collectLines(app), have = lines.filter(l => Snd.voiceMap[lineKey(l)]).length;
-    ok(T('مقاطع الصوت البشري (Piper) لكل العبارات', 'Human voice clips (Piper) for every phrase'), n > 0 && have === lines.length, `${have} / ${lines.length}`);
+    ok(T('مقاطع الصوت البشري لكل العبارات', 'Human voice clips for every phrase'), n > 0 && have === lines.length, `${have} / ${lines.length}`);
     const buf = await Snd.clip(SAY.estop); ok(T('تحميل مقطع صوتي وفك ترميزه', 'Load and decode a voice clip'), !!buf && buf.duration > .8, buf ? buf.duration.toFixed(2) + ' s' : '');
-    let tot = 0; for (const l of [SAY.welldone, SAY.score, numWords(85), SAY.percent, SAY.passed]) { const b2 = await Snd.clip(l); tot += b2 ? b2.duration : 0; }
-    ok(T('جملة النتيجة من مقاطع متتالية', 'Score sentence from consecutive clips'), tot > 2, tot.toFixed(1) + ' s');
-    const v0 = S.voice; S.voice = true; Snd.lastMode = ''; const pr = Snd.sayParts([SAY.over, SAY.score, numWords(42), SAY.percent]); for (let i = 0; i < 60 && !Snd.lastMode; i++) await wait(50); Snd.stopVoice(); await pr; S.voice = v0;
+    const v0 = S.voice; S.voice = true; Snd.lastMode = ''; const pr = Snd.sayParts([SAY.order, SAY.ck_kill]); for (let i = 0; i < 60 && !Snd.lastMode; i++) await wait(50); Snd.stopVoice(); await pr;
     ok(T('تشغيل صوت المدرّب المسجّل', 'Playing the recorded instructor voice'), Snd.lastMode === 'clip', Snd.lastMode);
-    ok(T('الأرقام بالكلمات', 'Numbers in words'), numWords(85) === T('خمسة وثمانون', 'eighty-five') && numWords(100) === T('مئة', 'one hundred'), numWords(85));
+    // إجراءات ما قبل الإبحار خطوة بخطوة: الخطوة الأولى تُنطق بعد شرح التمرين دون أن تقطعه
+    const R0 = app.runner; R0.start(app.scenarios.find(x => x.id === 'prep')); ui.resume(); app.debugStep(.1); await wait(300);
+    ok(T('الخطوة الأولى تنتظر انتهاء شرح التمرين', 'Step one waits for the briefing to finish'), Snd.speaking && (Snd.voiceQ || []).includes(SAY.ck_lifejacket) && R0.step.cur === 0, (Snd.voiceQ || []).length + '');
+    app.controls.onAction('kill'); app.debugStep(.1); await wait(50);
+    ok(T('خطوة قبل أوانها: خطأ ترتيب وتنبيه صوتي بالخطوة الصحيحة', 'Step done early: order fault and a spoken prompt for the right step'), R0.A.faults.some(f => f.code === 'ordkill') && Snd.lastSpoken === SAY.order + ' ' + SAY.ck_lifejacket && R0.step.cur === 0, R0.A.faults.map(f => f.code).join(',') + ' | ' + Snd.lastSpoken);
+    app.controls.onAction('lifejacket'); app.debugStep(.1); await wait(50);
+    ok(T('بعد السترة ينتقل التمرين إلى تشغيل المحرك', 'After the vest the exercise moves on to the engine'), R0.step.cur === 2 && R0.si === 0, 'cur ' + R0.step.cur);
+    app.controls.onAction('engine'); app.debugStep(.1); app.controls.onAction('unmoor'); app.debugStep(.1);
+    ok(T('اكتمال الإجراءات الأربعة ينقل إلى الخطوة التالية', 'All four checks done moves on to the next step'), R0.si === 1, 'si ' + R0.si);
+    R0.finish(true, 'selftest'); await wait(100);
+    ok(T('نهاية التمرين: لا تُنطق الدرجة (تُعرض فقط)', 'End of exercise: the score is shown, not spoken'), Snd.lastSpoken === SAY.end && !/\d/.test(SAY.end) && ui.mode === 'results', Snd.lastSpoken);
+    Snd.stopVoice(); S.voice = v0; ui.menu();
   });
 
   group = T('الواجهات والسجلات', 'Interfaces and records');
@@ -301,6 +310,18 @@ export async function runSelfTest(app, opt = {}) {
     ok(T('الإمساك بالسترة يلبسها وتنتقل الهالة للخطوة التالية', 'Grabbing the vest puts it on; highlight moves to the next item'), b.lifejacket && !app.bm.vest.visible && app.xr.guide() === 'kill', app.xr.guide() || '—');
     await press('kill'); await frames(3);
     ok(T('تتابع الخطوات: بعد حبل الإيقاف تشير الهالة إلى زر المحرك', 'Steps in order: after the kill cord the highlight shows the engine button'), b.killCord && app.xr.guide() === 'engine', app.xr.guide() || '—');
+    await press('engine'); await frames(3);
+    ok(T('بعد تشغيل المحرك تشير الهالة إلى حبل الرسو', 'After starting the engine the highlight shows the mooring line'), b.engineOn && app.xr.guide() === 'unmoor', app.xr.guide() || '—');
+    const cl0 = toRig(app.bm.cleat.getWorldPosition(new THREE.Vector3())); R.position.set(cl0.x, cl0.y, cl0.z + .03); await frames(2); R.updateButtonValue('squeeze', 1); await frames(3); R.updateButtonValue('squeeze', 0); await frames(4); R.position.set(0, 1.1, -.2); await frames(2);
+    ok(T('الإمساك بحبل الرسو يفكه وتكتمل الإجراءات', 'Grabbing the mooring line releases it and completes the checks'), !b.moored && app.runner.si === 1, 'si ' + app.runner.si);
+    // البوق: إبقاء السبابة على زر HORN يُطلق الصوت ما دام الإصبع عليه
+    { const t = app.bm.touch.find(x => x.id === 'horn'), tg = toRig(t.obj.getWorldPosition(new THREE.Vector3()));
+      R.quaternion.set(0, 0, 0, 1); R.position.set(tg.x, tg.y + .05, tg.z + .3); await frames(3);
+      const tip = toRig(PH.right.tip('index-finger-tip', new THREE.Vector3()).clone()), e = tg.clone().add(new THREE.Vector3(R.position.x, R.position.y, R.position.z).sub(tip));
+      R.position.set(e.x, e.y, e.z); await frames(4); const on = c.hornVR; await frames(4); const on2 = c.hornVR;
+      R.position.set(e.x, e.y + .05, e.z + .3); await frames(3);
+      ok(T('زر البوق باللمس يعمل ما دام الإصبع عليه', 'Horn button sounds while the finger stays on it'), on && on2 && !c.hornVR, `${on} ${on2} ${c.hornVR}`);
+      const hg = app.snd.hornG; ok(T('صوت البوق يصل إلى مخرج الصوت', 'Horn sound reaches the audio output'), !!hg); }
     app.runner.abort(); app.startFree(); await frames(3);
     // تتبع اليدين دون يدي التحكم (Quest يتعرف على اليدين): قبضة الكف قرب العجلة = إمساك
     if (dev.hands && 'primaryInputMode' in dev) {

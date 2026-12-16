@@ -337,8 +337,9 @@ function frame(now) {
   spray.update(dt, t, ix, iz, ipsi, app.paused ? 0 : u, boat.r, app.env.wind);
   // الصوت والواجهة
   app.appWind = Math.hypot(app.env.wind[0] - vx, app.env.wind[1] - vz) * 1.943844;
-  Snd.update(boat, app.appWind, controls.horn && !app.paused, { waterSpeed, sea: S.sea * ocean.shelter(ix, iz) });
+  // xr.update قبل الصوت: البوق يُضغط في النظارة باللمس أو بالعصا (hornVR) ويُسمع في الإطار نفسه
   xr.update(dt, boat);
+  Snd.update(boat, app.appWind, (controls.horn || controls.hornVR) && !app.paused, { waterSpeed, sea: S.sea * ocean.shelter(ix, iz) });
   ui.update(dt);
   if (composer && !renderer.xr.isPresenting) { bloom.strength = app.night ? .85 : .16; bloom.threshold = app.night ? .5 : .92; composer.render(); }
   else renderer.render(scene, camera);
@@ -364,6 +365,11 @@ if (location.hash === '#voicebuild') setTimeout(async () => {
   const box = document.createElement('div'); box.className = 'ov'; box.style.zIndex = 60; box.innerHTML = '<div class="card panel"><h1>Piper voice build</h1><p id="vbP">…</p></div>'; document.body.append(box);
   try { const { buildVoices } = await import('./voice/builder.js'); window.__voicebuild = await buildVoices(app, (i, n, l) => { box.querySelector('#vbP').textContent = `${i}/${n} — ${l}`; }); box.querySelector('#vbP').textContent = JSON.stringify(window.__voicebuild); }
   catch (e) { window.__voicebuild = { error: e.message }; box.querySelector('#vbP').textContent = 'Error: ' + e.message; console.error(e); }
+}, 800);
+// استيراد التسجيلات البشرية من tools/_voice/<lang>/ إلى ملف الصوت المجمّع (للمطوّر فقط)
+if (location.hash === '#voiceimport') setTimeout(async () => {
+  try { const { importVoices } = await import('./voice/importer.js'); window.__voiceimport = await importVoices(app, (i, n) => { document.title = `voice ${i}/${n}`; }); }
+  catch (e) { window.__voiceimport = { error: e.message }; console.error(e); }
 }, 800);
 // قائمة العبارات المنطوقة (لكتابة التشكيل)
 app.voiceLines = async () => (await import('./voice/lines.js')).collectLines(app);

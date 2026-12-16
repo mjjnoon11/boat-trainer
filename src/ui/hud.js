@@ -366,7 +366,7 @@ ${r.notes.length ? `<h2>${T('ملاحظات المدرّب', 'Instructor notes')
       if (r.active && s) {
         E.ot.textContent = r.scn.title + (r.steps.length > 1 ? ` ${T('— الخطوة', '— step')} ${r.si + 1}/${r.steps.length}` : '');
         E.os.textContent = s.text || ''; E.ol.textContent = s.live || '';
-        E.ou.innerHTML = s.list ? s.list.map(i => `<li class="${i.done ? 'd' : ''}">${esc(i.label)}</li>`).join('') : '';
+        E.ou.innerHTML = s.list ? s.list.map((i, n) => `<li class="${i.done ? 'd' : n === s.cur ? 'c' : ''}">${esc(i.label)}</li>`).join('') : '';
         const rem = r.scn.timeLimit ? r.scn.timeLimit - r.A.t : null;
         E.otm.innerHTML = `${fmtTime(r.A.t)}<small>${rem != null ? T('متبقٍ ', 'Remaining ') + fmtTime(Math.max(0, rem)) : ''}</small><small style="color:${r.A.penalty ? 'var(--bad)' : 'var(--ok)'}">${r.A.penalty ? '−' + r.A.penalty : T('بلا أخطاء', 'No faults')}</small>`;
         // الأخطاء الجديدة
@@ -422,7 +422,7 @@ ${r.notes.length ? `<h2>${T('ملاحظات المدرّب', 'Instructor notes')
       if (s) {
         if (r.steps.length > 1) p.text(`${T('الخطوة', 'Step')} ${r.si + 1} / ${r.steps.length}`, W - 28, 140, 28, '#3ce7d4', 700);
         const y = p.wrap(s.text || '', W - 28, 192, 680, 33);
-        const live = s.live || (s.list ? s.list.filter(i => !i.done).map(i => '▸ ' + i.label)[0] || '' : '');
+        const live = s.live || (s.list && s.list[s.cur] ? '▸ ' + s.list[s.cur].label : '');
         if (live) p.wrap(live, W - 28, Math.max(y + 8, 370), 680, 32, '#ffd27a');
       } else p.wrap(run ? '' : T('اختر تمرينًا من القائمة لبدء التدريب.', 'Choose an exercise from the menu to start training.'), W - 28, 200, 680, 33);
       // آخر تنبيه، أو تلميح زر القائمة

@@ -14,6 +14,15 @@ export const SAY = {
   percent: T('بالمئة.', 'percent.'),
   passed: T('ناجح.', 'Passed.'),
   failed: T('غير مجتاز.', 'Not passed.'),
+  // نهاية التمرين: لا تُذكر الدرجة صوتيًا، تُعرض على الشاشة فقط
+  end: T('انتهى التمرين. نتيجتك معروضة على الشاشة.', 'Exercise over. Your result is on the screen.'),
+  // إجراءات ما قبل الإبحار خطوة بخطوة
+  ck_lifejacket: T('الخطوة الأولى: ارتدِ سترة النجاة.', 'Step one: put on your lifejacket.'),
+  ck_kill: T('الخطوة الثانية: صِل حبل الإيقاف الطارئ بمعصمك.', 'Step two: attach the kill cord to your wrist.'),
+  ck_engine: T('الخطوة الثالثة: تأكد أن الذراع على الحياد، ثم شغّل المحرك.', 'Step three: check the lever is in neutral, then start the engine.'),
+  ck_unmoor: T('الخطوة الرابعة: فك حبال الرسو.', 'Step four: release the mooring lines.'),
+  ck_lights: T('شغّل أضواء الملاحة.', 'Switch on the navigation lights.'),
+  order: T('انتبه للترتيب.', 'Mind the order.'),
 };
 
 // الأرقام 0–100 بالكلمات (النطق يتولاه المقطع المسجّل)
@@ -41,7 +50,6 @@ export function collectLines(app) {
     set.add(s.title + '. ' + s.brief);
     for (const st of s.steps()) if (st.text && !st.isQuiz) set.add(st.text);
   }
-  for (const v of Object.values(SAY)) set.add(v);
-  for (let n = 0; n <= 100; n++) set.add(numWords(n));
+  for (const [k, v] of Object.entries(SAY)) if (!['score', 'percent', 'passed', 'failed', 'welldone', 'over'].includes(k)) set.add(v);
   return [...set];
 }

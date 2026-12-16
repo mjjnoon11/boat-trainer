@@ -102,23 +102,33 @@ export function buildHarbor(scene, region) {
   // رصيف الواجهة الجنوبي
   box(262, 3.4, 8, wallMats(262, 8, 3.4, 2.1, concrete), 0, -.4, 94.5); colliders.push(makeOBB(0, 95, 131, 5, 0, 'wall', .15));
   // كاسرا الأمواج (صخور)
-  const rockGeo = new THREE.IcosahedronGeometry(1, 2), rocks = [];
+  const rockGeo = new THREE.IcosahedronGeometry(1, 1), rocks = [];
   { const p = rockGeo.attributes.position, v = new THREE.Vector3(), col = new Float32Array(p.count * 3), a = new THREE.Color('#6b665f'), b = new THREE.Color('#a39b8e'), c = new THREE.Color();
     for (let i = 0; i < p.count; i++) { v.fromBufferAttribute(p, i); const k = 1 + .22 * Math.sin(v.x * 4.1 + v.y * 2.3) * Math.cos(v.z * 3.7 - v.x * 1.3) + .1 * Math.sin(v.y * 9.7 + v.z * 7.1); v.multiplyScalar(k); v.y *= v.y < 0 ? .7 : 1; p.setXYZ(i, v.x, v.y, v.z);
       c.copy(a).lerp(b, clamp(.5 + v.y * .35 + (k - 1) * 1.5, 0, 1)); col.set([c.r, c.g, c.b], i * 3); }
     rockGeo.setAttribute('color', new THREE.BufferAttribute(col, 3)); rockGeo.computeVertexNormals(); }
+  // كاسر أمواج حقيقي: نواة مغطاة بطبقات حجارة حماية متدرجة على المنحدرين (قدم، وسط، قمة)، وطريق خرساني على القمة.
+  // الحجارة قرب سطح الماء أغمق ومخضرة (رطوبة وطحالب)، والعليا فاتحة جافة.
+  const rockCol = [];
   const breakwater = (ax, az, bx, bz) => {
     const L = Math.hypot(bx - ax, bz - az), a = Math.atan2(bz - az, bx - ax), cx = (ax + bx) / 2, cz = (az + bz) / 2;
-    box(L + 6, 4.2, 7, mat('#8a847b'), cx, .4, cz, -a);
-    for (let s = 0; s < L; s += 2.2) for (const side of [-1, 1]) {
-      const t = s / L, w = 3.6 + R() * 1.5; rocks.push([ax + (bx - ax) * t + Math.sin(a) * side * w * -1, az + (bz - az) * t + Math.cos(a) * side * w, 1.2 + R() * 1.4]);
+    const nx = -Math.sin(a), nz = Math.cos(a), tx = Math.cos(a), tz = Math.sin(a);
+    box(L + 6, 3.4, 5.2, mat('#77726a'), cx, -.2, cz, -a); // النواة (تحت الحجارة)
+    box(L + 4, .5, 3.2, mat('#b4ada0', { roughness: .9 }), cx, 2.35, cz, -a); // الطريق الخرساني على القمة
+    // [بعد عن المحور، ارتفاع المركز، الحجم، التباعد]
+    const rows = [[5.3, -.1, 1.75, 2.5], [3.4, 1.25, 1.2, 1.8], [2.3, 1.9, .85, 1.5]];
+    for (const side of [-1, 1]) for (const [off, y, sz, step] of rows) for (let s = -2; s < L + 2; s += step * (.85 + R() * .3)) {
+      const w = off + (R() - .5) * .9, k = sz * (.75 + R() * .5), yy = y + (R() - .5) * .5;
+      rocks.push([ax + tx * s + nx * side * w, az + tz * s + nz * side * w, k, yy]);
+      const wet = clamp(1 - (yy + k * .4) / 1.6, 0, 1), c = new THREE.Color().setHSL(.08 + R() * .03, .08 + R() * .06, .82 + R() * .14);
+      c.lerp(new THREE.Color('#56624a'), wet * .7); rockCol.push(c);
     }
     colliders.push(makeOBB(cx, cz, L / 2 + 3, 6.5, a, 'rock', .1));
   };
   breakwater(-130, 92, -130, -48); breakwater(-130, -48, -26, -62);
   breakwater(130, 92, 130, -48); breakwater(130, -48, 26, -62);
   { const im = new THREE.InstancedMesh(rockGeo, rockM, rocks.length), o = new THREE.Object3D();
-    rocks.forEach((r, i) => { o.position.set(r[0], -.2 + R() * .8, r[1]); o.scale.set(r[2] * 1.2, r[2] * .8, r[2]); o.rotation.set(R() * 3, R() * 3, R() * 3); o.updateMatrix(); im.setMatrixAt(i, o.matrix); });
+    rocks.forEach((r, i) => { o.position.set(r[0], r[3], r[1]); o.scale.set(r[2] * (1 + R() * .4), r[2] * (.65 + R() * .3), r[2] * (1 + R() * .4)); o.rotation.set(R() * 3, R() * 3, R() * 3); o.updateMatrix(); im.setMatrixAt(i, o.matrix); im.setColorAt(i, rockCol[i]); });
     im.castShadow = im.receiveShadow = true; root.add(im); }
   // أضواء رأسي كاسري الأمواج: عند الدخول (اتجاه جنوب) اليسار = الشرق
   const A = region === 'A';

@@ -4,13 +4,13 @@ import { clamp } from './util.js';
 import { EN, LANG } from './i18n.js';
 import { lineKey } from './voice/lines.js';
 
-// قص مقطع PCM من ملف WAV المجمّع وإضافة ترويسة WAV له (16 kHz، أحادي، 16 بت)
+// قص مقطع PCM من ملف WAV المجمّع وإضافة ترويسة WAV له (أحادي، 16 بت، بمعدل العيّنات المكتوب في ترويسة الملف المجمّع)
 function wavSlice(buf, off, len) {
-  const u8 = new Uint8Array(buf); let p = 12, data = 44;
-  while (p + 8 < u8.length) { const id = String.fromCharCode(u8[p], u8[p + 1], u8[p + 2], u8[p + 3]), sz = new DataView(buf).getUint32(p + 4, true); if (id === 'data') { data = p + 8; break; } p += 8 + sz; }
+  const u8 = new Uint8Array(buf); let p = 12, data = 44, rate = 16000;
+  while (p + 8 < u8.length) { const id = String.fromCharCode(u8[p], u8[p + 1], u8[p + 2], u8[p + 3]), sz = new DataView(buf).getUint32(p + 4, true); if (id === 'fmt ') rate = new DataView(buf).getUint32(p + 12, true); if (id === 'data') { data = p + 8; break; } p += 8 + sz; }
   const out = new ArrayBuffer(44 + len), v = new DataView(out), w = (o, s) => { for (let i = 0; i < 4; i++) v.setUint8(o + i, s.charCodeAt(i)); };
   w(0, 'RIFF'); v.setUint32(4, 36 + len, true); w(8, 'WAVE'); w(12, 'fmt '); v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true);
-  v.setUint32(24, 16000, true); v.setUint32(28, 32000, true); v.setUint16(32, 2, true); v.setUint16(34, 16, true); w(36, 'data'); v.setUint32(40, len, true);
+  v.setUint32(24, rate, true); v.setUint32(28, rate * 2, true); v.setUint16(32, 2, true); v.setUint16(34, 16, true); w(36, 'data'); v.setUint32(40, len, true);
   new Uint8Array(out, 44).set(u8.subarray(data + off, data + off + len)); return out;
 }
 
@@ -186,7 +186,7 @@ export const Snd = {
     this.set(a.windLevel.gain, breeze ** 1.18 * .26, .31);
     this.set(a.windTilt.frequency, 330 + wind * 66, .27);
     this.set(a.gustDepth, .19 + breeze * .25, .4);
-    this.set(this.hornG.gain, horn ? .16 : 0, .02);
+    this.set(this.hornG.gain, horn ? .22 : 0, .02);
   },
   tone(f, d, type = 'sine', v = .2, f2, delay = 0) {
     if (!this.ctx) return; const c = this.ctx, t = c.currentTime + delay, o = c.createOscillator(), g = c.createGain();
@@ -223,17 +223,20 @@ export const Snd = {
       const buf = await this.ctx.decodeAudioData(ab); this.voiceBufs.set(k, buf); return buf;
     } catch (e) { return null; }
   },
-  stopVoice() { this.voiceSeq++; try { this.voiceSrc && this.voiceSrc.stop(); } catch (e) { /* */ } this.voiceSrc = null; try { window.speechSynthesis && speechSynthesis.cancel(); } catch (e) { /* */ } },
+  stopVoice() { this.voiceSeq++; this.speaking = false; this.voiceQ = []; try { this.voiceSrc && this.voiceSrc.stop(); } catch (e) { /* */ } this.voiceSrc = null; try { window.speechSynthesis && speechSynthesis.cancel(); } catch (e) { /* */ } },
   say(text) { return this.sayParts([text]); },
-  // ينطق عدة عبارات متتالية (مثل: أحسنت + الدرجة + الرقم + بالمئة + ناجح)
-  async sayParts(parts) {
+  // عبارة تنتظر انتهاء كلام المدرّب الحالي بدل أن تقطعه (مثل أول خطوة بعد شرح التمرين)
+  queue(text) { if (!S.voice) return; if (!this.speaking) return this.say(text); (this.voiceQ = this.voiceQ || []).push(text); },
+  voiceDone(seq) { if (seq !== this.voiceSeq) return; this.speaking = false; const q = this.voiceQ; if (q && q.length) { const t = q.shift(); this.sayParts([t], true); } },
+  // ينطق عدة عبارات متتالية؛ keepQ يُبقي العبارات المنتظرة
+  async sayParts(parts, keepQ) {
     if (!S.voice) return;
-    this.stopVoice(); const seq = this.voiceSeq; this.lastSpoken = parts.join(' ');
+    const q = this.voiceQ; this.stopVoice(); if (keepQ) this.voiceQ = q; const seq = this.voiceSeq; this.lastSpoken = parts.join(' '); this.speaking = true;
     if (!this.voiceMap) await this.loadVoices();
     const bufs = []; for (const p of parts) { const b = await this.clip(p); if (!b) { bufs.length = 0; break; } bufs.push(b); }
     if (seq !== this.voiceSeq) return;
-    if (bufs.length) { this.lastMode = 'clip'; this.voiceDuck(true); for (const b of bufs) { if (seq !== this.voiceSeq) return; await this.playBuf(b); } if (seq === this.voiceSeq) this.voiceDuck(false); return; }
-    this.lastMode = 'tts'; this.tts(parts.join(' '));
+    if (bufs.length) { this.lastMode = 'clip'; this.voiceDuck(true); for (const b of bufs) { if (seq !== this.voiceSeq) return; await this.playBuf(b); } if (seq === this.voiceSeq) { this.voiceDuck(false); this.voiceDone(seq); } return; }
+    this.lastMode = 'tts'; this.tts(parts.join(' '), () => this.voiceDone(seq));
   },
   playBuf(buf) {
     return new Promise(res => {
@@ -242,14 +245,18 @@ export const Snd = {
   },
   // خفض صوت المحرك أثناء كلام المدرّب ليكون واضحًا
   voiceDuck(on) { if (this.duckG) this.set(this.duckG.gain, on ? .45 : 1, .15); },
-  tts(text) {
+  tts(text, onEnd0) {
+    // onEnd مرة واحدة فقط، مع مهلة احتياطية إن لم يُطلق المتصفح حدث النهاية
+    let fired = false; const onEnd = onEnd0 && (() => { if (!fired) { fired = true; onEnd0(); } });
+    if (onEnd) setTimeout(onEnd, 1500 + text.length * 110);
     if (!window.speechSynthesis) return;
     try {
       const lang = EN ? 'en' : 'ar', vs = speechSynthesis.getVoices().filter(v => v.lang && v.lang.toLowerCase().startsWith(lang));
       const v = vs.find(v => /natural|neural|online/i.test(v.name)) || vs.find(v => /google/i.test(v.name)) || vs[0];
       const u = new SpeechSynthesisUtterance(text); u.lang = v ? v.lang : (EN ? 'en-US' : 'ar-SA'); if (v) u.voice = v; u.rate = EN ? 1 : .95;
+      if (onEnd) { u.onend = onEnd; u.onerror = onEnd; }
       speechSynthesis.speak(u);
-    } catch (e) { /* القراءة الصوتية غير متاحة */ }
+    } catch (e) { if (onEnd) onEnd(); /* القراءة الصوتية غير متاحة */ }
   },
 
 };

@@ -195,9 +195,9 @@ export class XRSystem {
       for (const t of this.bm.touch) {
         if (!t.obj || !t.obj.visible || !t.obj.parent) continue;
         const d = tip.distanceTo(t.obj.getWorldPosition(v4)), was = h.touching[t.id];
-        if (!was && d < t.r * .75) { h.touching[t.id] = true; if (t.kind === 'hold') this.pulse(h, .3, 30); else this.fireTouch(h, t); }
+        if (!was && d < t.r * (t.kind === 'hold' ? .95 : .75)) { h.touching[t.id] = true; if (t.kind === 'hold') this.pulse(h, .3, 30); else this.fireTouch(h, t); }
         else if (was && d > t.r * 1.3) h.touching[t.id] = false;
-        if (h.touching[t.id] && t.kind === 'hold') this.ctl.horn = true;
+        if (h.touching[t.id] && t.kind === 'hold') { this.ctl.hornVR = true; t.pressT = .1; }
       }
     }
     // حركة غطاء الزر عند ضغطه
@@ -258,7 +258,7 @@ export class XRSystem {
   unhover(hit) { if (hit && hit.panel.hover && !this.hands.some(o => o.hit && o.hit.panel === hit.panel)) { hit.panel.hover = null; hit.panel.dirty = true; } }
 
   update(dt, boat) {
-    this.boatRef = boat;
+    this.boatRef = boat; this.ctl.hornVR = false;
     if (!this.active) return;
     if (this.pendingRecenter && this.r.xr.isPresenting && --this.pendingRecenter === 0) this.recenter();
     let wheelGrab = false, leverGrab = false; const menuOpen = this.panels.some(p => p.modal && p.mesh.visible);
@@ -284,7 +284,7 @@ export class XRSystem {
       }
       const map = h.hand === 'right' ? { 4: 'engine', 5: 'kill' } : { 4: 'lights', 5: 'vrpause', 3: 'recenter' };
       gp.buttons.forEach((b, i) => { if (b.pressed && !h.prev[i] && map[i]) map[i] === 'recenter' ? this.recenter() : this.onAction(map[i]); h.prev[i] = b.pressed; });
-      if (h.hand === 'right' && gp.buttons[3] && gp.buttons[3].pressed) this.ctl.horn = true; // الضغط على العصا اليمنى = البوق
+      if (h.hand === 'right' && gp.buttons[3] && gp.buttons[3].pressed) this.ctl.hornVR = true; // الضغط على العصا اليمنى = البوق
     }
     // مؤشر الليزر على اللوحات
     // الخط يظهر عند فتح قائمة، أو عند توجيه اليد نحو لوحة القيادة؛ ولا يظهر ما دامت اليد ممسكة بالعجلة أو الذراع

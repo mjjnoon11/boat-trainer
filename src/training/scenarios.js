@@ -1,6 +1,6 @@
 // سيناريوهات التدريب ومشغّلها: كل تمرين سلسلة خطوات، مع مراقبات دائمة للسلامة والسرعة والعلامات والتصادم.
 import { T } from '../i18n.js';
-import { SAY, numWords } from '../voice/lines.js';
+import { SAY } from '../voice/lines.js';
 import { Assessment, Records } from './assess.js';
 import { MS2KN, R2D, D2R, fwd, stbd, wrapPi, bearing, segX, makeOBB, insideOBB, clamp, windVec, currentVec } from '../util.js';
 import { SPEC } from '../boat/physics.js';
@@ -13,12 +13,26 @@ const kn = b => Math.hypot(b.u, b.v) * MS2KN;
 const LABEL = { lifejacket: T('ارتداء سترة النجاة (J)', 'Put on the lifejacket (J)'), kill: T('توصيل حبل الإيقاف (K)', 'Attach the kill cord (K)'), engine: T('تشغيل المحرك على الحياد (E)', 'Start the engine in neutral (E)'), lights: T('أضواء الملاحة (L)', 'Navigation lights (L)'), unmoor: T('فك الحبال (U)', 'Release the lines (U)') };
 
 // ---------- خطوات قابلة لإعادة الاستخدام ----------
+const SHORT = { lifejacket: T('سترة النجاة', 'the lifejacket'), kill: T('حبل الإيقاف', 'the kill cord'), engine: T('تشغيل المحرك', 'starting the engine'), lights: T('الأضواء', 'the lights'), unmoor: T('فك الحبال', 'releasing the lines') };
+// الإجراءات تُنفَّذ خطوة بخطوة: المدرّب ينطق الخطوة الحالية وتومض الهالة حول أداتها؛ تنفيذ خطوة لاحقة قبل السابقة خطأ إجرائي
 const checklist = items => ({ kind: 'checklist',
   text: T('إجراءات ما قبل الإبحار — نفّذها بالترتيب', 'Pre-departure checks — do them in order'), items,
+  start() { this.cur = -1; this.warned = {}; },
   update(c) {
     const b = c.boat, st = { lifejacket: b.lifejacket, kill: b.killCord, engine: b.engineOn, lights: b.navLights, unmoor: !b.moored };
     this.list = items.map(i => ({ key: i, done: st[i], label: LABEL[i] }));
-    return items.every(i => st[i]);
+    const n = items.findIndex(i => !st[i]);
+    if (n >= 0) for (let j = n + 1; j < items.length; j++) {
+      const k = items[j];
+      if (st[k] && !this.warned[k]) {
+        this.warned[k] = 1;
+        // فك الحبال مبكرًا له خطؤه الخاص عند تنفيذه (runner.action)
+        if (k !== 'unmoor') c.A.fault('ord' + k, `${T('خطأ في ترتيب الإجراءات: ', 'Checks out of order: ')}${SHORT[k]} ${T('قبل', 'before')} ${SHORT[items[n]]}`, 3, 'proc', { once: true });
+        c.snd.warn(); c.sayParts([SAY.order, SAY['ck_' + items[n]]]); this.cur = n;
+      }
+    }
+    if (n !== this.cur) { this.cur = n; if (n >= 0) c.queue(SAY['ck_' + items[n]]); }
+    return n < 0;
   },
 });
 const reach = (x, z, r, text, opt = {}) => ({ kind: 'reach',
@@ -241,7 +255,7 @@ export function scenarioList(app) {
 // ---------- المشغّل ----------
 export class Runner {
   constructor(app) { this.app = app; this.active = false; }
-  get ctx() { const a = this.app; return { app: a, boat: a.boat, A: this.A, props: a.props, harbor: a.harbor, marks: a.marks, env: a.env, snd: a.snd, ui: a.ui, say: t => a.snd.say(t), t: a.simT }; }
+  get ctx() { const a = this.app; return { app: a, boat: a.boat, A: this.A, props: a.props, harbor: a.harbor, marks: a.marks, env: a.env, snd: a.snd, ui: a.ui, say: t => a.snd.say(t), sayParts: p => a.snd.sayParts(p), queue: t => a.snd.queue(t), t: a.simT }; }
 
   start(scn) {
     const a = this.app; this.scn = scn; this.A = new Assessment(scn);
@@ -348,7 +362,7 @@ export class Runner {
     const r = this.A.report(); Records.add(r);
     this.app.props.hideMarker(); this.app.props.hideBox();
     if (r.pass) this.app.snd.done(); else this.app.snd.warn();
-    this.app.snd.sayParts([r.pass ? SAY.welldone : SAY.over, SAY.score, numWords(r.score), SAY.percent, r.pass ? SAY.passed : SAY.failed]);
+    this.app.snd.say(SAY.end); // الدرجة تُعرض على الشاشة فقط ولا تُنطق
     this.app.ui.results(r);
   }
   abort() { if (this.active) { this.active = false; this.app.props.clear(); this.app.traffic.stop(); } }
