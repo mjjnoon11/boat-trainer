@@ -29,7 +29,8 @@ export const Offline = {
   text() {
     if (this.state === 'ready') return T('📴 جاهز للعمل دون شبكة: المحاكي مخزّن في هذا الجهاز ويفتح لاحقًا من نفس الرابط دون إنترنت أو خادم.', '📴 Ready to work offline: the simulator is stored on this device and opens later from the same link with no internet or server.');
     if (this.state === 'wait') return this.total ? T(`📥 تجهيز وضع العمل دون شبكة… ${Math.round(this.done / this.total * 100)}% — اترك الصفحة مفتوحة حتى يكتمل.`, `📥 Preparing offline mode… ${Math.round(this.done / this.total * 100)}% — keep the page open until it finishes.`) : T('📥 تجهيز وضع العمل دون شبكة…', '📥 Preparing offline mode…');
-    if (this.state === 'error') return this.reason === 'cert' || location.protocol === 'https:' && !/^(localhost|127\.)/.test(location.hostname)
+    // شهادة محلية = رابط عنوانه رقم IP (مثل https://192.168.x.x:8443 من start-vr.bat)
+    if (this.state === 'error') return this.reason === 'cert' || location.protocol === 'https:' && /^\d+\.\d+\.\d+\.\d+$/.test(location.hostname)
       ? T('⚠ وضع العمل دون شبكة غير متاح على هذا الرابط (شهادة محلية). للتشغيل دون شبكة افتحه مرة من الرابط المنشور على الإنترنت.', '⚠ Offline mode is not available on this link (local certificate). To run offline, open it once from the published internet link.')
       : T('⚠ تعذّر تجهيز وضع العمل دون شبكة. سيُعاد المحاولة عند الفتح القادم.', '⚠ Offline mode could not be prepared. It will retry on the next launch.');
     return '';
