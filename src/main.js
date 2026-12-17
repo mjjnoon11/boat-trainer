@@ -140,7 +140,12 @@ function onAction(name) {
     case 'instructor': ui.toggleGui(); break;
     case 'chart': ui.toggleChart(); break;
     case 'detent': Snd.click(); return;
-    case 'xrstart': app.view = 'helm'; if (!ui.overlayOpen && !runner.active && !app.free) ui.menu(); ui.vrDirty = true; return;
+    // الدخول إلى النظارة يحتفظ باختيار المتدرب: الإحاطة المفتوحة تبقى كما هي، والتمرين الجاري يظهر في لوحة الإيقاف (متابعة/إنهاء)،
+    // ولا تظهر قائمة التمارين إلا إذا لم يُختر شيء بعد
+    case 'xrstart': app.view = 'helm';
+      if (runner.active || app.free) { if (ui.overlayOpen && ui.mode === 'menu') ui.pause(true); }
+      else if (!ui.overlayOpen) ui.menu();
+      ui.vrDirty = true; return;
     case 'xrend': onResize(); ui.vrDirty = true; return;
   }
   runner.action(name);

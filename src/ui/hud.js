@@ -164,13 +164,26 @@ export class UI {
     $('#bTest').onclick = () => this.selfTest(); $('#bRef').onclick = () => this.reference(); $('#bHelp').onclick = () => this.help(); $('#bRec').onclick = () => this.records(); $('#bSet').onclick = () => { $('#dSet').open = true; $('#dSet').scrollIntoView({ behavior: 'smooth' }); };
     a.xr.supported().then(ok => {
       const b = $('#bVR'), n = $('#vrNote'); if (!b) return;
-      if (ok) { b.classList.remove('hidden'); b.onclick = () => { Snd.init(); a.xr.enter().catch(err => this.toast(T('تعذر بدء جلسة الواقع الافتراضي: ', 'Could not start the VR session: ') + err.message, 'bad', 4000)); }; n.textContent = T('النظارة متصلة: اختر التمرين من داخل النظارة بعد الدخول، أو اختره هنا ثم ادخل.', 'Headset connected: choose the exercise inside the headset after entering, or choose it here then enter.'); }
+      if (ok) { b.classList.remove('hidden'); b.onclick = () => { Snd.init(); a.xr.enter().catch(err => this.toast(T('تعذر بدء جلسة الواقع الافتراضي: ', 'Could not start the VR session: ') + err.message, 'bad', 4000)); }; n.textContent = T('النظارة متصلة: اختر التمرين هنا ثم اضغط «ادخل النظارة بهذا التمرين» في شاشة الإحاطة، أو ادخل الآن واختره من داخل النظارة.', 'Headset connected: choose the exercise here then press “Enter the headset with this exercise” on the briefing, or enter now and choose inside the headset.'); }
       else n.textContent = window.isSecureContext ? T('الواقع الافتراضي غير متاح في هذا المتصفح. افتح الرابط من متصفح Meta Quest.', 'Virtual reality is not available in this browser. Open the link in the Meta Quest browser.') : T('للواقع الافتراضي يجب فتح المحاكي عبر HTTPS (مثل GitHub Pages) أو localhost — راجع ملف README.', 'VR requires opening the simulator over HTTPS (e.g. GitHub Pages) or localhost — see README.');
     });
   }
   // تغيير اللغة: يُعاد تحميل المحاكي بالواجهة والصوت الجديدين
   switchLang() { const u = new URL(location.href); u.searchParams.delete('lang'); location.replace(u.toString()); }
   resume() { this.hide(); this.mode = 'run'; this.app.setPaused(false); }
+  // زر الدخول إلى النظارة في أي شاشة: يظهر فقط إذا كانت النظارة متاحة، والشاشة المفتوحة تنتقل معه إلى داخل النظارة
+  bindVR(sel) {
+    const a = this.app;
+    a.xr.supported().then(ok => { const b = $(sel); if (!b || !ok) return; b.classList.remove('hidden');
+      b.onclick = () => { Snd.init(); a.xr.enter().catch(err => this.toast(T('تعذر بدء جلسة الواقع الافتراضي: ', 'Could not start the VR session: ') + err.message, 'bad', 4000)); }; });
+  }
+  // إنهاء التمرين الجاري وتقييمه (أو إنهاء القيادة الحرة) — متاح من لوحة الإيقاف على الكمبيوتر وداخل النظارة
+  endRun() {
+    const a = this.app; Snd.init();
+    if (a.runner.active) a.runner.finish(false, T('أنهاه المتدرب', 'Ended by the trainee'));
+    else if (a.free) { a.free = false; a.mobMark = null; a.traffic.stop(); this.menu(); }
+    else this.menu();
+  }
   // إعادة التمرين الحالي من بدايته (أو القيادة الحرة)
   restart() {
     const a = this.app, scn = a.runner.active ? a.runner.scn : this.mode === 'results' && this.lastResult ? a.scenarios.find(s => s.id === this.lastResult.scenario) : null;
@@ -181,9 +194,9 @@ export class UI {
 
   // ---------------- الإحاطة قبل التمرين ----------------
   brief(scn, fromMenu) {
-    const a = this.app; this.mode = 'brief'; this.briefScn = scn; a.setPaused(true);
-    if (!fromMenu) { this.show(this.briefHtml(scn, true)); this.on('#bGo', 'click', () => this.resume()); this.on('#bMenu', 'click', () => { a.runner.abort(); this.menu(); }); return; }
-    this.show(this.briefHtml(scn, false));
+    const a = this.app; this.mode = 'brief'; this.briefScn = scn; this.briefFromMenu = !!fromMenu; a.setPaused(true);
+    if (!fromMenu) { this.show(this.briefHtml(scn, true)); this.on('#bGo', 'click', () => this.resume()); this.on('#bMenu', 'click', () => { a.runner.abort(); this.menu(); }); this.bindVR('#bVR2'); return; }
+    this.show(this.briefHtml(scn, false)); this.bindVR('#bVR2');
     this.on('#bGo', 'click', () => { Snd.init(); this.resume(); a.runner.start(scn); });
     this.on('#bMenu', 'click', () => this.menu());
   }
@@ -194,7 +207,7 @@ export class UI {
 ${scn.timeLimit ? `<p class="sub" style="margin-top:12px">${T('الزمن المحدد:', 'Time limit:')} ${fmtTime(scn.timeLimit)} ${T('— حد النجاح', '— pass mark')} ${S.passMark}%</p>` : ''}</div>
 <div><h2>${T('معايير التقييم', 'Assessment criteria')}</h2><ul class="list"><li>${T('السلامة: سترة النجاة، حبل الإيقاف، سرعة التلامس، المسافة من الآخرين.', 'Safety: lifejacket, kill cord, contact speed, distance from others.')}</li><li>${T('التحكم: التعشيق عبر الحياد، دقة المناورة، تجنب العوائق.', 'Control: shifting through neutral, manoeuvring accuracy, avoiding obstacles.')}</li><li>${T('الملاحة: الجهة الصحيحة للعلامات، حد السرعة، تجنب الضحل.', 'Navigation: correct side of marks, speed limit, avoiding shallows.')}</li><li>${T('الإجراءات: الترتيب الصحيح للخطوات.', 'Procedures: correct order of steps.')}</li><li>${T('الخطأ الحرج (اصطدام عنيف، جنوح سريع، المروحة قرب شخص) ينهي التمرين.', 'A critical fault (violent collision, fast grounding, propeller near a person) ends the exercise.')}</li></ul>
 <h2>${T('التحكم السريع', 'Quick controls')}</h2><p class="sub"><kbd>W</kbd>/<kbd>S</kbd> ${T('الذراع (يتوقف عند الحياد — اضغط مرة أخرى للتعشيق) —', 'lever (stops at neutral — press again to engage) —')} <kbd>A</kbd>/<kbd>D</kbd> ${T('عجلة القيادة —', 'steering wheel —')} <kbd>E</kbd> ${T('المحرك —', 'engine —')} <kbd>K</kbd> ${T('حبل الإيقاف —', 'kill cord —')} <kbd>J</kbd> ${T('سترة النجاة —', 'lifejacket —')} <kbd>U</kbd> ${T('فك الحبال —', 'release lines —')} <kbd>L</kbd> ${T('الأضواء —', 'lights —')} <kbd>M</kbd> ${T('رجل في الماء', 'man overboard')}</p></div></div>
-<div class="row" style="margin-top:16px"><button class="btn p" id="bGo">${running ? T('متابعة', 'Resume') : T('ابدأ التمرين', 'Start exercise')}</button><button class="btn" id="bMenu">${running ? T('إنهاء والعودة للقائمة', 'End and return to menu') : T('رجوع', 'Back')}</button></div>`;
+<div class="row" style="margin-top:16px"><button class="btn p" id="bGo">${running ? T('متابعة', 'Resume') : T('ابدأ التمرين', 'Start exercise')}</button><button class="btn" id="bMenu">${running ? T('إنهاء والعودة للقائمة', 'End and return to menu') : T('رجوع', 'Back')}</button><button class="btn vr hidden" id="bVR2">${running ? T('🥽 متابعة داخل النظارة', '🥽 Continue in the headset') : T('🥽 ادخل النظارة بهذا التمرين', '🥽 Enter the headset with this exercise')}</button></div>`;
   }
 
   // ---------------- اختبار العلامات ----------------
@@ -301,8 +314,8 @@ ${r.notes.length ? `<h2>${T('ملاحظات المدرّب', 'Instructor notes')
   }
 
   pause(on) {
-    if (on) { this.mode = 'pause'; this.app.setPaused(true); this.show(`<h1>${T('إيقاف مؤقت', 'Paused')}</h1><div class="row"><button class="btn p" id="bGo">${T('متابعة', 'Resume')}</button><button class="btn" id="bRestart">${T('إعادة التمرين', 'Restart')}</button><button class="btn" id="bBrief">${T('عرض المهمة', 'Show task')}</button><button class="btn" id="bMenu">${T('القائمة', 'Menu')}</button></div>`);
-      this.on('#bGo', 'click', () => this.resume()); this.on('#bRestart', 'click', () => this.restart()); this.on('#bMenu', 'click', () => this.menu()); this.on('#bBrief', 'click', () => this.app.runner.scn && this.brief(this.app.runner.scn, false)); }
+    if (on) { this.mode = 'pause'; this.app.setPaused(true); this.show(`<h1>${T('إيقاف مؤقت', 'Paused')}</h1><div class="row"><button class="btn p" id="bGo">${T('متابعة', 'Resume')}</button><button class="btn" id="bRestart">${T('إعادة التمرين', 'Restart')}</button><button class="btn" id="bBrief">${T('عرض المهمة', 'Show task')}</button><button class="btn" id="bEnd">${this.app.runner.active ? T('⏹ إنهاء التمرين وتقييمه', '⏹ End and assess') : T('⏹ إنهاء القيادة الحرة', '⏹ End free drive')}</button><button class="btn" id="bMenu">${T('القائمة', 'Menu')}</button><button class="btn vr hidden" id="bVR2">${T('🥽 متابعة داخل النظارة', '🥽 Continue in the headset')}</button></div>`);
+      this.on('#bGo', 'click', () => this.resume()); this.on('#bRestart', 'click', () => this.restart()); this.on('#bMenu', 'click', () => this.menu()); this.on('#bBrief', 'click', () => this.app.runner.scn && this.brief(this.app.runner.scn, false)); this.on('#bEnd', 'click', () => this.endRun()); this.bindVR('#bVR2'); }
     else this.resume();
   }
 
@@ -465,10 +478,12 @@ ${r.notes.length ? `<h2>${T('ملاحظات المدرّب', 'Instructor notes')
       p.text(T('محاكي تدريب الزوارق السريعة', 'Fast Boat Training Simulator'), R, 50, 44, '#fff', 900);
       p.text(`${T('المتدرب:', 'Trainee:')} ${S.trainee || T('متدرب', 'Trainee')} — IALA ${S.region} — ${TOD_AR[S.tod]}`, R, 100, 26, '#9fc3cc', 600);
       const list = [...a.scenarios, { id: 'free', title: T('قيادة حرة', 'Free drive'), icon: '∞' }];
-      list.forEach((s, i) => { const col = i % 2, row = i / 2 | 0; p.button('s:' + s.id, `${s.icon}  ${s.title}`, col ? 40 : W / 2 + 10, 128 + row * 84, W / 2 - 50, 72, { size: 25 }); });
-      p.text(T('الزناد: اختيار  •  القبضة: إمساك العجلة والذراع  •  زر Y: إيقاف مؤقت  •  ضغط العصا اليسرى: إعادة التمركز', 'Trigger: select  •  Grip: hold wheel/lever  •  Y: pause  •  Left stick press: recentre'), W / 2, 612, 21, '#9fc3cc', 600, 'center');
-      p.button('tod', T('الوقت: ', 'Time: ') + TOD_AR[S.tod], 40, 645, 250, 60, { size: 24 }); p.button('exit', T('خروج من النظارة', 'Exit headset'), 300, 645, 260, 60, { size: 24 });
-      if (a.runner.active || a.free) p.button('resume', T('متابعة ▶', 'Resume ▶'), W - 300, 645, 260, 60, { primary: true, size: 26 });
+      // 11 زرًا في ستة صفوف تنتهي قبل سطر التلميح وأزرار الأسفل (لا تداخل)
+      list.forEach((s, i) => { const col = i % 2, row = i / 2 | 0; p.button('s:' + s.id, `${s.icon}  ${s.title}`, col ? 40 : W / 2 + 10, 122 + row * 78, W / 2 - 50, 66, { size: 25 }); });
+      p.text(T('الزناد: اختيار  •  القبضة: إمساك العجلة والذراع  •  زر Y: إيقاف مؤقت  •  ضغط العصا اليسرى: إعادة التمركز', 'Trigger: select  •  Grip: hold wheel/lever  •  Y: pause  •  Left stick press: recentre'), W / 2, 606, 21, '#9fc3cc', 600, 'center');
+      p.button('tod', T('الوقت: ', 'Time: ') + TOD_AR[S.tod], 40, 645, 240, 60, { size: 24 }); p.button('sea', T('البحر: ', 'Sea: ') + SEAS[S.sea].name, 290, 645, 240, 60, { size: 24 });
+      p.button('exit', T('خروج من النظارة', 'Exit headset'), 540, 645, 250, 60, { size: 24 });
+      if (a.runner.active || a.free) p.button('resume', T('متابعة ▶', 'Resume ▶'), W - 340, 645, 300, 60, { primary: true, size: 26 });
     } else if (this.mode === 'pause') {
       const s = a.runner.active ? a.runner.scn : null, st = a.runner.step;
       p.text('⏸ ' + T('إيقاف مؤقت', 'Paused'), R, 55, 44, '#fff', 900);
@@ -476,18 +491,21 @@ ${r.notes.length ? `<h2>${T('ملاحظات المدرّب', 'Instructor notes')
       if (st && st.text) p.wrap(st.text, R, 170, W - 80, 27, '#e8eef2');
       if (s) p.text(`${T('الزمن', 'Time')} ${fmtTime(a.runner.A.t)}   ${a.runner.A.penalty ? '−' + a.runner.A.penalty : T('بلا أخطاء', 'No faults')}`, R, 290, 26, a.runner.A.penalty ? '#ff8a8a' : '#2fd27a', 700);
       const bw = (W - 100) / 2;
-      p.button('resume', T('▶ متابعة', '▶ Resume'), W - 40 - bw, 340, bw, 90, { primary: true, size: 32 });
-      p.button('restart', T('↺ إعادة التمرين من البداية', '↺ Restart from the beginning'), 40, 340, bw, 90, { size: 28 });
-      if (s) p.button('task', T('عرض المهمة', 'Show task'), W - 40 - bw, 450, bw, 80, { size: 28 });
-      p.button('recenter', T('إعادة التمركز عند الدفة', 'Recentre at the helm'), 40, 450, bw, 80, { size: 26 });
-      p.button('menu', T('☰ القائمة الرئيسية', '☰ Main menu'), W - 40 - bw, 560, bw, 80, { size: 28 });
-      p.button('exit', T('خروج من النظارة', 'Exit headset'), 40, 560, bw, 80, { size: 28 });
+      p.button('resume', T('▶ متابعة', '▶ Resume'), W - 40 - bw, 320, bw, 84, { primary: true, size: 32 });
+      p.button('restart', T('↺ إعادة التمرين من البداية', '↺ Restart from the beginning'), 40, 320, bw, 84, { size: 28 });
+      p.button('end', s ? T('⏹ إنهاء التمرين وتقييمه', '⏹ End and assess') : T('⏹ إنهاء القيادة الحرة', '⏹ End free drive'), W - 40 - bw, 418, bw, 78, { size: 28 });
+      if (s) p.button('task', T('عرض المهمة', 'Show task'), 40, 418, bw, 78, { size: 28 });
+      p.button('menu', T('☰ القائمة الرئيسية', '☰ Main menu'), W - 40 - bw, 510, bw, 78, { size: 28 });
+      p.button('recenter', T('إعادة التمركز عند الدفة', 'Recentre at the helm'), 40, 510, bw, 78, { size: 26 });
+      p.button('exit', T('خروج من النظارة', 'Exit headset'), 40, 602, bw, 78, { size: 28 });
     } else if (this.mode === 'brief') {
       const s = this.briefScn || a.runner.scn;
       p.text(s ? s.icon + ' ' + s.title : T('إيقاف مؤقت', 'Paused'), R, 55, 40, '#fff', 900);
       if (s) { let y = p.wrap(s.brief, R, 130, W - 80, 30); p.wrap(T('المهارات: ', 'Skills: ') + s.skills.join(' • '), R, y + 10, W - 80, 25, '#3ce7d4'); }
-      p.button('go', this.mode === 'pause' || a.runner.active ? T('متابعة', 'Resume') : T('ابدأ التمرين', 'Start exercise'), W - 340, 620, 300, 70, { primary: true });
-      p.button('menu', T('القائمة', 'Menu'), 40, 620, 260, 70);
+      const run = !this.briefFromMenu && a.runner.active;
+      p.button('go', run ? T('متابعة', 'Resume') : T('ابدأ التمرين', 'Start exercise'), W - 340, 620, 300, 70, { primary: true });
+      if (run) p.button('quit', T('إنهاء والعودة للقائمة', 'End and return to menu'), 40, 620, 360, 70, { size: 26 });
+      else p.button('menu', T('رجوع للقائمة', 'Back to menu'), 40, 620, 260, 70);
     } else if (this.mode === 'quiz' && this.qStep && !this.qStep.finished) {
       const st = this.qStep, q = st.qs[st.i], an = st.answered;
       p.text(`${T('السؤال', 'Question')} ${st.i + 1}/${st.qs.length}`, R, 40, 26, '#9fc3cc', 600);
@@ -495,6 +513,7 @@ ${r.notes.length ? `<h2>${T('ملاحظات المدرّب', 'Instructor notes')
       if (q.kind !== 'text') { const c = document.createElement('canvas'); c.width = 200; c.height = 250; const cx = c.getContext('2d'); q.kind === 'mark' ? drawMark(cx, q.type, S.region, 200, 250) : drawLight(cx, q.type, S.region, 200, 250, this.t); p.x.drawImage(c, EN ? W - 240 : 40, 80 + p.oy); x0 = 260; }
       const y = p.wrap(q.q, R, 100, W - x0 - 60, 32);
       q.options.forEach((o, i) => { const ok = an && o === q.a, no = an && o === an.opt && !an.ok; p.button('q:' + i, o, x0, Math.max(y, 340) + i * 88 - 120 + 60, W - x0 - 40, 76, { size: 24, on: ok, primary: no }); });
+      p.button('qend', T('إنهاء الاختبار', 'End quiz'), 40, 652, 260, 60, { size: 24 });
     } else if (this.mode === 'results' && this.lastResult) {
       const r = this.lastResult;
       p.text(r.title, R, 50, 36, '#fff', 900);
@@ -512,7 +531,12 @@ ${r.notes.length ? `<h2>${T('ملاحظات المدرّب', 'Instructor notes')
     const a = this.app; Snd.click();
     if (id.startsWith('s:')) { const k = id.slice(2); if (k === 'free') a.startFree(); else this.brief(a.scenarios.find(s => s.id === k), true); }
     else if (id.startsWith('q:')) { const q = this.qStep.qs[this.qStep.i]; this.qStep.answer(a.runner.ctx, q.options[+id.slice(2)]); }
-    else if (id === 'go') { const st = this.mode === 'brief' && !a.runner.active; this.resume(); if (st) a.runner.start(this.briefScn); }
+    // «ابدأ التمرين» من إحاطة اختيرت من القائمة يبدأ التمرين المختار دائمًا، وينهي أي تمرين قديم ما زال يعمل في الخلفية
+    else if (id === 'go') { const st = this.mode === 'brief' && this.briefFromMenu && this.briefScn; this.resume(); if (st) { if (a.runner.active) a.runner.abort(); a.runner.start(this.briefScn); } }
+    else if (id === 'end') this.endRun();
+    else if (id === 'quit') { a.runner.abort(); this.menu(); }
+    else if (id === 'qend') { if (a.runner.active) a.runner.finish(false, T('إنهاء الاختبار قبل اكتماله', 'Quiz ended before completion')); }
+    else if (id === 'sea') { S.sea = (S.sea + 1) % SEAS.length; saveSettings(); a.applyEnv(); }
     else if (id === 'resume') this.resume();
     else if (id === 'pause') this.pause(true);
     else if (id === 'restart') this.restart();

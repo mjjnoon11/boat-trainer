@@ -395,6 +395,14 @@ export async function runSelfTest(app, opt = {}) {
     const scn0 = app.runner.scn && app.runner.scn.id; app.runner.A.t = 30;
     await press('menu'); ok(T('الليزر يصيب زر الإعادة في لوحة الإيقاف', 'Laser hits the restart button on the pause panel'), ui.mode === 'pause' && await aim(ui.vp, 'restart')); await click();
     ok(T('زر الإعادة يبدأ التمرين من جديد', 'Restart button starts the exercise over'), app.runner.active && app.runner.scn.id === scn0 && app.runner.A.t < 5 && ui.mode === 'run');
+    // إنهاء التمرين من لوحة الإيقاف داخل النظارة
+    await press('menu'); ok(T('زر إنهاء التمرين في لوحة الإيقاف', 'End-exercise button on the pause panel'), ui.mode === 'pause' && await aim(ui.vp, 'end')); await click(); await frames(3);
+    ok(T('الإنهاء يقيّم التمرين ويعرض النتيجة', 'Ending assesses the exercise and shows the result'), !app.runner.active && ui.mode === 'results');
+    // اختيار تمرين آخر من القائمة أثناء تمرين جارٍ يبدأ التمرين الجديد (لا يعود القديم)
+    await aim(ui.vp, 'menu'); await click(); await aim(ui.vp, 's:prep'); await click(); await aim(ui.vp, 'go'); await click(); await frames(3);
+    await press('menu'); await aim(ui.vp, 'menu'); await click(); await aim(ui.vp, 's:slow'); await click();
+    ok(T('زر بدء التمرين المختار', 'Start button of the chosen exercise'), ui.mode === 'brief' && await aim(ui.vp, 'go')); await click(); await frames(3);
+    ok(T('التمرين الجديد يبدأ بدل القديم', 'The new exercise starts instead of the old one'), app.runner.active && app.runner.scn.id === 'slow' && ui.mode === 'run', app.runner.scn && app.runner.scn.id);
     app.runner.abort();
     let fails = 0; try { app.xr.pulseAll(.5, 50); } catch (e) { fails++; } ok(T('الاهتزاز (Haptics)', 'Haptics'), fails === 0);
     ok(T('حدود الغرفة 4×5 م مرسومة', '4×5 m room boundary drawn'), app.xr.room.children.length > 0);
