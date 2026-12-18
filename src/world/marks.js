@@ -2,6 +2,7 @@
 // الأشكال، الألوان، العلامات العلوية (Topmarks)، وخصائص الأضواء الليلية بتوقيتها الصحيح.
 import { T } from '../i18n.js';
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
 const COL = { R: '#c8102e', G: '#00843d', B: '#141414', Y: '#f2c200', W: '#f2f2f2', BU: '#1f4fbf', O: '#ff6a13' };
 const LC = { R: '#ff2a1a', G: '#25ff6a', W: '#fffbe8', Y: '#ffd21f', BU: '#3d7bff' };
@@ -65,6 +66,30 @@ function stripeTex(a, b, n = 8) {
 const cone = (r, h, c, down) => { const m = new THREE.Mesh(new THREE.ConeGeometry(r, h, 18), M(c)); if (down) m.rotation.x = Math.PI; return m; };
 const ball = (r, c) => new THREE.Mesh(new THREE.SphereGeometry(r, 18, 12), M(c));
 
+// تفاصيل العوامات (جودة عالية): طوق العوامة، شريط عاكس للعلامات الجانبية، عاكس رادار وقاعدة الفانوس
+const detailMaterial = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .55, metalness: .2 });
+function colored(geo, hex) {
+  const c = new THREE.Color(hex), n = geo.attributes.position.count, a = new Float32Array(n * 3);
+  for (let i = 0; i < n; i++) { a[i * 3] = c.r; a[i * 3 + 1] = c.g; a[i * 3 + 2] = c.b; }
+  geo.setAttribute('color', new THREE.BufferAttribute(a, 3)); return geo;
+}
+function markDetail(type, lampY) {
+  const parts = [];
+  const collarR = type === 'port' ? .81 : type === 'starboard' ? .96 : type === 'newdanger' ? .56 : 1.14;
+  parts.push(colored(new THREE.CylinderGeometry(collarR, collarR + .06, .18, 20, 1, true).translate(0, .02, 0), '#252b30'));
+  if (type === 'port' || type === 'starboard') {
+    const r = type === 'port' ? .78 : .415, y = type === 'port' ? 1.1 : 1.28;
+    parts.push(colored(new THREE.CylinderGeometry(r, r + (type === 'starboard' ? .025 : 0), .16, 20, 1, true).translate(0, y, 0), '#eef2f3'));
+  }
+  // عاكس رادار من صفيحتين متعامدتين على عمود خفيف
+  const reflectY = lampY - 1.3;
+  const plate1 = colored(new THREE.BoxGeometry(.36, .36, .025).translate(0, reflectY, 0), '#929ba2');
+  const plate2 = colored(new THREE.BoxGeometry(.36, .36, .025).rotateY(Math.PI / 2).translate(0, reflectY, 0), '#929ba2');
+  parts.push(plate1, plate2);
+  parts.push(colored(new THREE.CylinderGeometry(.15, .17, .07, 16).translate(0, lampY - .2, 0), '#30363c'));
+  return new THREE.Mesh(mergeGeometries(parts), detailMaterial);
+}
+
 function topmark(type, region) {
   const g = new THREE.Group(), A = region === 'A', B = COL.B;
   const add = (m, y) => { m.position.y = y; g.add(m); return m; };
@@ -114,7 +139,8 @@ export function makeMark(type, region, opts = {}) {
   const lampMat = new THREE.MeshBasicMaterial({ color: '#333' });
   const lamp = new THREE.Mesh(new THREE.SphereGeometry(.13, 10, 8), lampMat); lamp.position.y = lampY; tilt.add(lamp);
   const glow = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTexture(), color: '#fff', blending: THREE.AdditiveBlending, depthWrite: false, transparent: true, fog: false }));
-  glow.scale.set(5, 5, 1); glow.position.y = lampY; glow.visible = false; tilt.add(glow);
+  glow.scale.set(opts.low ? 5 : 6, opts.low ? 5 : 6, 1); glow.position.y = lampY; glow.visible = false; tilt.add(glow);
+  if (!opts.low) tilt.add(markDetail(type, lampY));
   return { type, info, root, tilt, lamp, lampMat, glow, pattern: PATTERNS[opts.pattern || info.pat], phase: opts.phase ?? Math.random() * 5, x: 0, z: 0, num: opts.num };
 }
 
@@ -125,8 +151,9 @@ export const SHOAL = { x: 165, z: -300, r: 38 };
 export const ROCK = { x: -115, z: -235, r: 7 };
 export const TRAIN_AREA = { x0: -580, x1: -340, z0: -580, z1: -310 };
 
-export function createMarks(scene, region) {
+export function createMarks(scene, region, lowQuality = false) {
   const list = [], pairs = [], group = new THREE.Group(); scene.add(group);
+  const base = { low: lowQuality };
   const place = (m, x, z) => { m.x = x; m.z = z; m.root.position.set(x, 0, z); group.add(m.root); list.push(m); return m; };
   // نقاط على مسار القناة كل 70 م
   const pts = []; let acc = 0;
@@ -138,23 +165,24 @@ export function createMarks(scene, region) {
   pts.reverse(); // من البحر نحو الميناء (اتجاه الترقيم)
   pts.forEach((p, k) => {
     const fx = -p.ox, fz = -p.oz, px = fz, pz = -fx, hw = 22; // اتجاه الترقيم نحو الميناء، والمتجه نحو اليسار
-    const pm = place(makeMark('port', region, { num: 2 * k + 2 }), p.x + px * hw, p.z + pz * hw);
-    const sm = place(makeMark('starboard', region, { num: 2 * k + 1 }), p.x - px * hw, p.z - pz * hw);
+    const pm = place(makeMark('port', region, { ...base, num: 2 * k + 2 }), p.x + px * hw, p.z + pz * hw);
+    const sm = place(makeMark('starboard', region, { ...base, num: 2 * k + 1 }), p.x - px * hw, p.z - pz * hw);
     pairs.push({ port: pm, stbd: sm, cx: p.x, cz: p.z, fx, fz, num: k + 1 });
   });
-  const safe = place(makeMark('safe', region), SAFE_WATER[0], SAFE_WATER[1]);
+  const safe = place(makeMark('safe', region, base), SAFE_WATER[0], SAFE_WATER[1]);
   const card = { N: [0, -62], S: [0, 62], E: [62, 0], W: [-62, 0] }, cardinals = [];
-  for (const k in card) cardinals.push(place(makeMark(k, region), SHOAL.x + card[k][0], SHOAL.z + card[k][1]));
-  const isolated = place(makeMark('isolated', region), ROCK.x, ROCK.z);
+  for (const k in card) cardinals.push(place(makeMark(k, region, base), SHOAL.x + card[k][0], SHOAL.z + card[k][1]));
+  const isolated = place(makeMark('isolated', region, base), ROCK.x, ROCK.z);
   const A = TRAIN_AREA, special = [];
-  for (const [x, z] of [[A.x0, A.z0], [A.x1, A.z0], [A.x0, A.z1], [A.x1, A.z1], [(A.x0 + A.x1) / 2, A.z1]]) special.push(place(makeMark('special', region), x, z));
-  return { list, pairs, safe, cardinals, isolated, special, group };
+  for (const [x, z] of [[A.x0, A.z0], [A.x1, A.z0], [A.x0, A.z1], [A.x1, A.z1], [(A.x0 + A.x1) / 2, A.z1]]) special.push(place(makeMark('special', region, base), x, z));
+  return { list, pairs, safe, cardinals, isolated, special, group, quality: lowQuality ? 'low' : 'high' };
 }
 
 export function updateMarks(list, t, ocean, night) {
   for (const m of list) {
     const h = ocean.height(m.x, m.z, t), hx = ocean.height(m.x + 1, m.z, t), hz = ocean.height(m.x, m.z + 1, t);
     m.root.position.y = h - .35;
+    m.root.rotation.y = Math.sin(t * .07 + m.phase) * .10 + Math.sin(t * .023 + m.phase * 2) * .06;
     m.tilt.rotation.z = (hx - h) * 1.2; m.tilt.rotation.x = -(hz - h) * 1.2;
     const c = night ? lightAt(m.pattern, t + m.phase) : null;
     m.glow.visible = !!c;

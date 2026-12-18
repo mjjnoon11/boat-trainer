@@ -45,7 +45,7 @@ const ocean = new Ocean(scene, sky.cubeRT.texture, low);
 const harbor = buildHarbor(scene, S.region, low);
 // حقل العمق للون المياه الضحلة، ومعامل الحماية: الأمواج داخل الميناء خلف كاسري الأمواج نحو 22% من الخارج
 ocean.setField(harbor.depth, (x, z) => (x > -128 && x < 128 && z > -56 && z < 95 ? .22 : 1), harbor.foam);
-const marks = createMarks(scene, S.region);
+const marks = createMarks(scene, S.region, low);
 const bm = buildBoat(); scene.add(bm.group);
 bm.group.rotation.order = 'YXZ';
 const helmFrame = new THREE.Group(); helmFrame.rotation.order = 'YXZ'; scene.add(helmFrame);
