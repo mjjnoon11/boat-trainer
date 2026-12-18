@@ -19,7 +19,7 @@ import { UI } from './ui/hud.js';
 import { createDynamics } from './world/dynamics.js';
 import { buildLife } from './world/life.js';
 import { Offline } from './offline.js';
-import { advanceSpring, makeEmissionBudget } from './world/motion.js';
+import { advanceSpring, makeEmissionBudget, hullAttitude } from './world/motion.js';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
@@ -253,7 +253,7 @@ const spray = (() => {
 // ---------- الحلقة ----------
 const STEP = 1 / 50;
 let acc = 0, last = performance.now(), stats = null, firstFrame = true, snapHull = true;
-const vis = { pitch: 0, roll: 0, heave: 0 }, v3 = new THREE.Vector3(), q1 = new THREE.Quaternion(), e1 = new THREE.Euler(0, 0, 0, 'YXZ'), camWP = new THREE.Vector3();
+const vis = { pitch: 0, roll: 0, heave: 0 }, hullTarget = { pitch: 0, roll: 0, heave: 0 }, v3 = new THREE.Vector3(), q1 = new THREE.Quaternion(), e1 = new THREE.Euler(0, 0, 0, 'YXZ'), camWP = new THREE.Vector3();
 const hullSprings = { pitch: { value: 0, velocity: 0 }, roll: { value: 0, velocity: 0 }, heave: { value: 0, velocity: 0 } };
 function hullResponse(axis, target, dt, frequency) {
   const state = hullSprings[axis];
@@ -287,18 +287,16 @@ function frame(now) {
   // الاستيفاء بين آخر حالتين (مع معالجة التفاف الزاوية)
   const ix = lerp(prev.x, boat.x, a), iz = lerp(prev.z, boat.z, a), ipsi = prev.psi + wrapPi(boat.psi - prev.psi) * a;
   app.boatView = { x: ix, z: iz, psi: ipsi };
-  // حركة البدن: أمواج + ميلان الانزلاق + الميلان في الانعطاف
-  const [fx, fz] = fwd(ipsi), [sx, sz] = stbd(ipsi);
-  const hc = ocean.height(ix, iz, t), hb = ocean.height(ix + fx * 2.6, iz + fz * 2.6, t), hs = ocean.height(ix - fx * 2.6, iz - fz * 2.6, t);
-  const hp = ocean.height(ix - sx * 1.1, iz - sz * 1.1, t), hr = ocean.height(ix + sx * 1.1, iz + sz * 1.1, t);
+  // حركة البدن: أربع نقاط موجة حول الهيكل + ميلان الانزلاق + الريح الجانبية + الميلان في الانعطاف
+  const [fx, fz] = fwd(ipsi);
   const [vx, vz] = boat.earthVel(), [cx, cz] = app.env.current;
   const waterSpeed = boat.moored ? 0 : Math.hypot(vx - cx, vz - cz);
   const u = boat.moored ? 0 : (vx - cx) * fx + (vz - cz) * fz;
-  const trim = u > 0 ? .1 * Math.exp(-(((u - 6.5) / 3) ** 2)) + .035 * clamp((u - 8) / 6, 0, 1) : 0;
-  const tp = Math.atan2(hb - hs, 5.2) * .85 + trim, tr = Math.atan2(hr - hp, 2.2) * .7 - clamp(boat.r * clamp(u, 0, 20) * .03, -.2, .2);
-  vis.pitch = hullResponse('pitch', tp, dt, 10);
-  vis.roll = hullResponse('roll', tr, dt, 9);
-  vis.heave = hullResponse('heave', (hc * 2 + hb + hs + hp + hr) / 6 + .14 * clamp((u - 7) / 8, 0, 1) - .04, dt, 12);
+  hullAttitude(ocean, t, ix, iz, ipsi, boat, u, app.env.wind, hullTarget);
+  const speedF = clamp(Math.abs(u) / 20, 0, 1);
+  vis.pitch = hullResponse('pitch', hullTarget.pitch, dt, 9.2 + speedF * 2.2);
+  vis.roll = hullResponse('roll', hullTarget.roll, dt, 8.2 + speedF * 2.0);
+  vis.heave = hullResponse('heave', hullTarget.heave, dt, 11 + speedF * 2.5);
   snapHull = false;
   const k = xr.active ? 1 - S.comfort : 1;
   bm.group.position.set(ix, vis.heave, iz); bm.group.rotation.set((vis.pitch + dyn.jolt.p) * k, -ipsi, (vis.roll + dyn.jolt.r) * k);
