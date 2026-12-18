@@ -115,9 +115,11 @@ export function createDynamics(app) {
       else { const b = f.ref.m; b.position.x = f.ax + f.ox; b.position.z = f.az + f.oz; b.rotation.x = f.tz * .5; b.rotation.z = -f.tx * .5; }
     }
     for (const m of D.moored) {
-      const h = ocean.height(m.x, m.z + m.dz, t), hx = ocean.height(m.x + 1.2, m.z, t);
-      m.mesh.position.y = h * .9; m.mesh.position.z = m.z + m.dz;
-      m.mesh.rotation.order = 'YXZ'; m.mesh.rotation.z = m.roll + (hx - h) * .5; m.mesh.rotation.x = m.pitch;
+      const ry = m.mesh.rotation.y, fxv = -Math.sin(ry), fzv = -Math.cos(ry), rxv = Math.cos(ry), rzv = -Math.sin(ry);
+      const zz = m.z + m.dz, h = ocean.height(m.x, zz, t);
+      const hf = ocean.height(m.x + fxv * 1.6, zz + fzv * 1.6, t), hr = ocean.height(m.x + rxv * 1.2, zz + rzv * 1.2, t);
+      m.mesh.position.y = h * .9; m.mesh.position.z = zz;
+      m.mesh.rotation.order = 'YXZ'; m.mesh.rotation.z = m.roll + (hr - h) * .5; m.mesh.rotation.x = m.pitch + (hf - h) * .38;
     }
     D.shake *= Math.exp(-dt * 3.2); D.flash *= Math.exp(-dt * 2.5);
   };

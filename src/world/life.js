@@ -1,7 +1,7 @@
 // حياة المشهد: أعلام وكُمّ ريح تتبع الريح الفعلية في المحاكاة (اتجاهًا وشدة) ليتعلم المتدرب قراءة الريح بعينه،
 // طيور نورس تحلّق فوق الميناء، وسفن بعيدة تعبر الأفق. كلها خفيفة على معالج النظارة (Instancing وتحديث قليل الرؤوس).
 import * as THREE from 'three';
-import { rng, clamp } from '../util.js';
+import { rng, clamp, makeOBB } from '../util.js';
 import { simpleBoat } from './harbor.js';
 
 const R = rng(303);
@@ -83,7 +83,7 @@ export function buildLife(scene, root, opts = {}) {
   ];
   // كُمّ الريح على رأس كاسر الأمواج الشرقي قرب المدخل وعلى رصيف الإرساء الجانبي: يقرؤه المتدرب قبل الاقتراب
   const socks = [buildSock(root, 34, 2.6, -60), buildSock(root, QUAY_SOCK.x, 1.3, QUAY_SOCK.z)];
-  const gulls = buildGulls(root, low ? 9 : 16);
+  const gulls = buildGulls(root, low ? 9 : 22);
   // سفن تجارية وعبّارة وقارب شراعي تعبر الأفق خارج منطقة التدريب
   const ships = [
     { m: buildShip(140), a: [-3200, -2300], b: [3400, -2600], v: 5.5 },
@@ -95,6 +95,20 @@ export function buildLife(scene, root, opts = {}) {
   for (const s of ships) {
     root.add(s.m); s.L = Math.hypot(s.b[0] - s.a[0], s.b[1] - s.a[1]); s.t0 = R() * s.L; s.psi = Math.atan2(s.b[0] - s.a[0], -(s.b[1] - s.a[1]));
     const box = new THREE.Box3().setFromObject(s.m), sp = new THREE.Sprite(glowM); sp.scale.setScalar(Math.max(6, (box.max.y - box.min.y) * .8)); sp.position.y = box.max.y + 1; sp.visible = false; s.m.add(sp); s.light = sp;
+  }
+  // يخوت راسية خارج منطقة التدريب: حياة بحرية بسيطة وأجسام تصطدم بها فعليًا
+  const anchored = [];
+  const anchors = [
+    { x: 250, z: -190, psi: -.55, len: 9.5, color: '#f2f0e6' },
+    { x: -215, z: -220, psi: 2.15, len: 11.2, color: '#f0eee6' },
+    { x: 310, z: -610, psi: -.30, len: 12.5, color: '#e9e4d8' },
+  ];
+  for (const a of anchors) {
+    const m = simpleBoat(a.len, 3.0, a.color, 'sail');
+    m.position.set(a.x, 0, a.z); m.rotation.order = 'YXZ'; m.rotation.y = -a.psi; root.add(m);
+    const sp = new THREE.Sprite(glowM); sp.scale.setScalar(1.0); sp.position.y = a.len * 1.34; sp.visible = false; m.add(sp);
+    anchored.push({ m, light: sp, x: a.x, z: a.z, psi: a.psi, ph: R() * 6 });
+    if (opts.colliders) opts.colliders.push(makeOBB(a.x, a.z, 1.5, a.len / 2, a.psi, 'boat', .3));
   }
   const _q = new THREE.Quaternion(), _e = new THREE.Euler(0, 0, 0, 'YXZ'), _m = new THREE.Matrix4(), _p = new THREE.Vector3(), _s = new THREE.Vector3(1, 1, 1);
   let frameN = 0;
@@ -143,6 +157,21 @@ export function buildLife(scene, root, opts = {}) {
         s.m.position.set(x, ocean ? ocean.height(x, z, t) * .4 : 0, z); s.m.rotation.y = -(s.psi + (fwd ? 0 : Math.PI));
         s.light.visible = night;
       }
+      // اليخوت الراسية: طفو وميل مع الموج، وضوء مرسى ليلًا
+      for (const s of anchored) {
+        if (!ocean) { s.light.visible = night; continue; }
+        const fxv = -Math.sin(s.psi), fzv = -Math.cos(s.psi), rxv = Math.cos(s.psi), rzv = -Math.sin(s.psi);
+        const h = ocean.height(s.x, s.z, t);
+        const hf = ocean.height(s.x + fxv * 2.3, s.z + fzv * 2.3, t), hb = ocean.height(s.x - fxv * 2.3, s.z - fzv * 2.3, t);
+        const hr = ocean.height(s.x + rxv * 1.2, s.z + rzv * 1.2, t), hl = ocean.height(s.x - rxv * 1.2, s.z - rzv * 1.2, t);
+        s.m.position.set(s.x, h - .08, s.z);
+        s.m.rotation.y = -s.psi + Math.sin(t * .08 + s.ph) * .028;
+        s.m.rotation.x = (hf - hb) * .3 + Math.sin(t * .9 + s.ph) * .006;
+        s.m.rotation.z = (hr - hl) * .45 + Math.sin(t * .7 + s.ph) * .008;
+        s.light.visible = night;
+      }
     },
+    anchored,
+    quality: low ? 'low' : 'high',
   };
 }

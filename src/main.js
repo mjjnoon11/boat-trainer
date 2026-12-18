@@ -49,7 +49,7 @@ const marks = createMarks(scene, S.region, low);
 const bm = buildBoat(); scene.add(bm.group);
 bm.group.rotation.order = 'YXZ';
 const helmFrame = new THREE.Group(); helmFrame.rotation.order = 'YXZ'; scene.add(helmFrame);
-const life = buildLife(scene, harbor.root, { low });
+const life = buildLife(scene, harbor.root, { low, colliders: harbor.colliders });
 const props = createProps(scene);
 const traffic = createTraffic(scene, harbor.colliders);
 const boat = new BoatPhysics();
