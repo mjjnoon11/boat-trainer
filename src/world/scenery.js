@@ -15,9 +15,9 @@ function vnoise(seed) {
 }
 
 // ---------- الغيوم ----------
-// على النظارة (معالج جوال يرسم عينين) نقلل طبقات الضجيج من 6 إلى 4 حفاظًا على 72 إطارًا/ثانية
-const CLOUD_OCT = /OculusBrowser|Quest|Android/i.test(navigator.userAgent) ? 4 : 6;
-function buildClouds(scene) {
+// الجودة المنخفضة (النظارة افتراضيًا) تقلّل طبقات الضجيج حفاظًا على زمن الإطار
+function buildClouds(scene, lowQuality) {
+  const octaves = lowQuality ? 4 : 7;
   const geo = new THREE.SphereGeometry(9000, 48, 16, 0, Math.PI * 2, 0, Math.PI * .5);
   const m = new THREE.ShaderMaterial({
     transparent: true, depthWrite: false, side: THREE.BackSide, fog: false,
@@ -26,7 +26,7 @@ function buildClouds(scene) {
     fragmentShader: `uniform float uTime,uCover,uAlpha; uniform vec3 uSun,uLit,uShade; varying vec3 vDir;
       float hash(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}
       float noise(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(hash(i),hash(i+vec2(1,0)),f.x),mix(hash(i+vec2(0,1)),hash(i+vec2(1,1)),f.x),f.y);}
-      float fbm(vec2 p){float s=0.,a=.5;for(int i=0;i<${CLOUD_OCT};i++){s+=a*noise(p);p=p*2.07+vec2(1.7,9.2);a*=.5;}return s;}
+      float fbm(vec2 p){float s=0.,a=.5;for(int i=0;i<${octaves};i++){s+=a*noise(p);p=p*2.07+vec2(1.7,9.2);a*=.5;}return s;}
       void main(){
         if(vDir.y<0.005) discard;
         vec2 uv = vDir.xz/(vDir.y+.12)*1.6 + vec2(uTime*.004, uTime*.0015);
@@ -138,13 +138,13 @@ function buildPort(root, x0, z0) {
   }
 }
 
-export function buildScenery(scene, root) {
-  const clouds = buildClouds(scene);
+export function buildScenery(scene, root, lowQuality = false) {
+  const clouds = buildClouds(scene, lowQuality);
   buildMountains(root);
   const lh = buildLighthouse(root, 136, -54);
   buildPort(root, 175, 120);
   return {
-    clouds,
+    clouds, quality: lowQuality ? 'low' : 'high',
     setLook(sky, tod, fogAmt) {
       const u = clouds.m.uniforms; u.uSun.value.copy(sky.sunDir);
       if (tod === 'night') { u.uLit.value.set('#2a3242'); u.uShade.value.set('#0b0f17'); u.uAlpha.value = .7; u.uCover.value = .52; }

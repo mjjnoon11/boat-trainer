@@ -42,7 +42,7 @@ const camera = new THREE.PerspectiveCamera(68, innerWidth / innerHeight, .05, 30
 const sky = new SkySystem(renderer, scene, low);
 if (low) sky.sun.shadow.mapSize.set(1024, 1024);
 const ocean = new Ocean(scene, sky.cubeRT.texture, low);
-const harbor = buildHarbor(scene, S.region);
+const harbor = buildHarbor(scene, S.region, low);
 // حقل العمق للون المياه الضحلة، ومعامل الحماية: الأمواج داخل الميناء خلف كاسري الأمواج نحو 22% من الخارج
 ocean.setField(harbor.depth, (x, z) => (x > -128 && x < 128 && z > -56 && z < 95 ? .22 : 1), harbor.foam);
 const marks = createMarks(scene, S.region);

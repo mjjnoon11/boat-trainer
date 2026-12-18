@@ -78,8 +78,9 @@ export function simpleBoat(len, beam, color, kind = 'motor') {
   return g;
 }
 
-export function buildHarbor(scene, region) {
-  const colliders = [], lights = [], foamSegs = [], root = new THREE.Group(); scene.add(root);
+export function buildHarbor(scene, region, lowQuality = false) {
+  const colliders = [], lights = [], foamSegs = [], breakwaterRuns = [], root = new THREE.Group(); scene.add(root);
+  const quality = lowQuality ? 'low' : 'high';
   const concrete = mat('#bdb7ab'), rockM = mat('#ffffff', { vertexColors: true, roughness: .95, flatShading: true }), woodM = mat('#c9a27a'), floatM = mat('#d9d9d2'), fenderM = mat('#1b2f55', { roughness: .5 });
   // خشب أرضية المرسى (خامة hardwood2 من مستودع three.js)
   new THREE.TextureLoader().load('vendor/textures/hardwood2_diffuse.jpg', t => { t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(1, 6); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; woodM.map = t; woodM.needsUpdate = true; });
@@ -125,6 +126,7 @@ export function buildHarbor(scene, region) {
     }
     colliders.push(makeOBB(cx, cz, L / 2 + 3, 6.5, a, 'rock', .1));
     foamSegs.push({ ax, az, bx, bz, hw: 12 }); // نطاق تكسّر الأمواج حول جسم الكاسر
+    breakwaterRuns.push({ ax, az, bx, bz, cx, cz, a, L, nx, nz, tx, tz });
   };
   breakwater(-130, 92, -130, -48); breakwater(-130, -48, -26, -62);
   breakwater(130, 92, 130, -48); breakwater(130, -48, 26, -62);
@@ -181,16 +183,18 @@ export function buildHarbor(scene, region) {
   const ALONGSIDE = { x: QUAY_X, zMin: along[0].z + along[0].L / 2 + .5, zMax: along[1].z - along[1].L / 2 - .5 };
 
   // مبانٍ، نخيل، أعمدة إنارة
-  const facades = [];
+  const facades = [], roofs = [];
   for (let i = 0; i < 34; i++) {
     const w = 10 + R() * 18, d = 10 + R() * 14, h = 5 + R() * 16 + (i % 7 === 3 ? 22 : 0), x = -230 + i * 14 + R() * 6, z = 118 + R() * 60;
     if (Math.abs(x) < 140 && z < 112) continue;
     if (x > 160 && x < 215) continue; // مكان الميناء التجاري
     facades.push(styleBuilding(box(w, h, d, null, x, h / 2 + 1.2, z), w, h, d, i));
+    roofs.push({ x, z, w, h, d, i });
   }
   // صف ثانٍ أبعد يعطي عمق المدينة
   for (let i = 0; i < 26; i++) { const w = 14 + R() * 20, d = 14 + R() * 14, h = 12 + R() * 34, x = -320 + i * 26 + R() * 8, z = 200 + R() * 70;
-    facades.push(styleBuilding(box(w, h, d, null, x, h / 2 + 1.2, z), w, h, d, i + 40)); }
+    facades.push(styleBuilding(box(w, h, d, null, x, h / 2 + 1.2, z), w, h, d, i + 40));
+    roofs.push({ x, z, w, h, d, i: i + 40 }); }
   box(8, 22, 8, mat('#f0ede6'), 115, 12, 112); box(11, 4, 11, mat('#2a3440', { metalness: .3, roughness: .2 }), 115, 25, 112); // برج المراقبة
   // نخيل: جذع حلقي مائل قليلًا وتاج من تسع سعفات متدلية (بدل المخروط)
   { const tg = new THREE.CylinderGeometry(.2, .3, 7, 7, 8); tg.translate(0, 3.5, 0);
@@ -221,13 +225,97 @@ export function buildHarbor(scene, region) {
   for (let z = 15; z <= 85; z += 20) { box(.2, 7, .2, mat('#666'), QUAY_X + 2, 4.5, z); lampPosts.push(new THREE.Vector3(QUAY_X + 2, 8.2, z)); }
 
   // الجبال والغيوم والمنارة والميناء التجاري
-  const scenery = buildScenery(scene, root);
+  const scenery = buildScenery(scene, root, lowQuality);
 
   // توهج الأضواء ليلًا
   const glowTex = (() => { const c = document.createElement('canvas'); c.width = c.height = 64; const x = c.getContext('2d'), g = x.createRadialGradient(32, 32, 0, 32, 32, 32); g.addColorStop(0, '#fff'); g.addColorStop(.3, 'rgba(255,255,255,.5)'); g.addColorStop(1, 'rgba(255,255,255,0)'); x.fillStyle = g; x.fillRect(0, 0, 64, 64); return new THREE.CanvasTexture(c); })();
   const mkGlow = (pos, col, s) => { const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex, color: col, blending: THREE.AdditiveBlending, depthWrite: false, transparent: true, fog: false })); sp.position.copy(pos); sp.scale.set(s, s, 1); sp.visible = false; root.add(sp); return sp; };
   lights.forEach(l => { l.glow = mkGlow(l.pos.clone().setY(9.9), l.col, 9); });
   const postGlows = lampPosts.map(p => mkGlow(p, '#ffd59a', 5));
+
+  // تفاصيل عالية الجودة: حواجز الأرصفة والمرسى، لافتات الإصبع، أجهزة المرسى، أسطح المباني، سياجات الكواسر والرادار
+  const details = new THREE.Group(); details.name = 'harbor-details'; root.add(details);
+  let radar = null;
+  if (!lowQuality) {
+    const R2 = rng(211);
+    const makeInst = (geo, material, items, setup, cast = false, receive = false) => {
+      const im = new THREE.InstancedMesh(geo, material, items.length), o = new THREE.Object3D();
+      items.forEach((it, i) => { setup(o, it, i); o.updateMatrix(); im.setMatrixAt(i, o.matrix); if (it.color) im.setColorAt(i, new THREE.Color(it.color)); });
+      if (im.instanceColor) im.instanceColor.needsUpdate = true;
+      im.castShadow = cast; im.receiveShadow = receive; details.add(im); return im;
+    };
+    const metal = mat('#69737b', { metalness: .55, roughness: .42 });
+    const darkM = mat('#2a3036', { metalness: .35, roughness: .55 });
+    const whiteM = mat('#e8ecef', { roughness: .5 });
+    // حلقات رباط على الرصيفين
+    const bollardGeo = mergeGeometries([
+      new THREE.CylinderGeometry(.16, .2, .55, 10).translate(0, .28, 0),
+      new THREE.CylinderGeometry(.27, .18, .12, 10).translate(0, .62, 0),
+      new THREE.CylinderGeometry(.12, .12, .05, 10).translate(0, .71, 0),
+    ]);
+    const bollards = [];
+    for (let x = -122; x <= 122; x += 12) bollards.push({ x, z: 91.3, y: 1.3 });
+    for (let z = 14; z <= 84; z += 8) bollards.push({ x: QUAY_X + 1.25, z, y: 1.3 });
+    makeInst(bollardGeo, darkM, bollards, (o, it) => { o.position.set(it.x, it.y, it.z); o.rotation.set(0, 0, 0); o.scale.setScalar(1); });
+    // إطارات مطاطية على واجهة الرصيف الجنوبي
+    const tyres = [];
+    for (let x = -123; x <= 123; x += 8.5) tyres.push({ x, z: 90.38, y: .58 });
+    makeInst(new THREE.TorusGeometry(.34, .10, 8, 16), mat('#121619', { roughness: .92 }), tyres, (o, it) => { o.position.set(it.x, it.y, it.z); o.rotation.set(0, 0, 0); o.scale.setScalar(1); });
+    // سلالم صعود من الماء إلى الرصيف
+    const ladderRails = [], ladderRungs = [];
+    for (const x of [-83, -18, 47, 92]) {
+      ladderRails.push({ x: x - .22, z: 90.44, y: .68 }, { x: x + .22, z: 90.44, y: .68 });
+      for (const y of [.18, .42, .66, .9, 1.14]) ladderRungs.push({ x, z: 90.44, y });
+    }
+    makeInst(new THREE.BoxGeometry(.04, 1.24, .05), metal, ladderRails, (o, it) => { o.position.set(it.x, it.y, it.z); o.rotation.set(0, 0, 0); o.scale.setScalar(1); });
+    makeInst(new THREE.BoxGeometry(.44, .035, .05), metal, ladderRungs, (o, it) => { o.position.set(it.x, it.y, it.z); o.rotation.set(0, 0, 0); o.scale.setScalar(1); });
+    // أجهزة خدمة المرسى على الممشى الرئيسي
+    const pedestals = [];
+    for (let z = 14; z <= 84; z += 10) pedestals.push({ x: PX + .72, z });
+    makeInst(new THREE.BoxGeometry(.24, .62, .2).translate(0, .31, 0), whiteM, pedestals, (o, it) => { o.position.set(it.x, .7, it.z); o.rotation.set(0, 0, 0); o.scale.setScalar(1); });
+    makeInst(new THREE.BoxGeometry(.28, .1, .24).translate(0, .67, 0), mat('#2b6f9e', { roughness: .4 }), pedestals, (o, it) => { o.position.set(it.x, .7, it.z); o.rotation.set(0, 0, 0); o.scale.setScalar(1); });
+    // أعمدة تعريف نهايات الأصابع: برتقالية/بيضاء لتمييز مربط المرسى لا للعلامات الملاحية
+    const fingerEnds = [];
+    for (let k = 0; k <= 15; k++) fingerEnds.push({ x: PX + 9.45, z: 10 + k * 5, y: .7, color: k % 2 ? '#f0a11f' : '#f2f2ee' });
+    makeInst(new THREE.CylinderGeometry(.07, .1, .55, 8).translate(0, .275, 0), mat('#ffffff', { roughness: .5 }), fingerEnds, (o, it) => { o.position.set(it.x, it.y, it.z); o.rotation.set(0, 0, 0); o.scale.setScalar(1); });
+    // إنارة منخفضة فوق المرسى لإبراز الممشى والأصابع ليلًا
+    const lampPoles = [], lampHeads = [];
+    for (const z of [18, 34, 50, 66, 82]) { lampPoles.push({ x: PX - .8, z }); lampHeads.push({ x: PX - .8, z }); }
+    makeInst(new THREE.CylinderGeometry(.035, .055, 3.2, 8).translate(0, 1.6, 0), metal, lampPoles, (o, it) => { o.position.set(it.x, .7, it.z); o.rotation.set(0, 0, 0); o.scale.setScalar(1); });
+    makeInst(new THREE.SphereGeometry(.15, 10, 8), mat('#fff0bd', { emissive: '#ffd185', emissiveIntensity: .55, roughness: .3 }), lampHeads, (o, it) => { o.position.set(it.x, 4.0, it.z); o.rotation.set(0, 0, 0); o.scale.setScalar(1); });
+    for (const p of lampHeads) postGlows.push(mkGlow(new THREE.Vector3(p.x, 4.0, p.z), '#ffd59a', 3.2));
+    // تجهيزات أسطح المباني: خزانات مياه ووحدات تكييف وهوائيات
+    const tanks = [], acs = [], antennas = [];
+    roofs.forEach((r, i) => {
+      const top = r.h + 1.2;
+      if (i % 3 === 0) tanks.push({ x: r.x + (R2() - .5) * r.w * .35, z: r.z + (R2() - .5) * r.d * .35, y: top });
+      if (i % 2 === 0) acs.push({ x: r.x + (R2() - .5) * r.w * .45, z: r.z + (R2() - .5) * r.d * .4, y: top, color: R2() < .25 ? '#c8c7c1' : '#9aa2a8' });
+      if (r.h > 24 && antennas.length < 9) antennas.push({ x: r.x, z: r.z, y: top });
+    });
+    makeInst(new THREE.CylinderGeometry(.82, .82, 1.6, 12).translate(0, .8, 0), mat('#d6d2c6', { roughness: .6, metalness: .15 }), tanks, (o, it) => { o.position.set(it.x, it.y, it.z); o.rotation.set(0, 0, 0); o.scale.setScalar(1); });
+    makeInst(new THREE.BoxGeometry(1.2, .55, .7).translate(0, .275, 0), mat('#ffffff', { roughness: .65 }), acs, (o, it) => { o.position.set(it.x, it.y, it.z); o.rotation.set(0, R2() * 6.283, 0); o.scale.setScalar(1); });
+    makeInst(new THREE.CylinderGeometry(.035, .05, 2.6, 6).translate(0, 1.3, 0), metal, antennas, (o, it) => { o.position.set(it.x, it.y, it.z); o.rotation.set(0, 0, 0); o.scale.setScalar(1); });
+    // سياجات خفيفة وحواجز على طريق الكاسر
+    const railPosts = [];
+    for (const s of breakwaterRuns) {
+      const n = Math.max(2, Math.round(s.L / 4));
+      for (let i = 0; i <= n; i++) {
+        const u = i / n, px = s.ax + (s.bx - s.ax) * u, pz = s.az + (s.bz - s.az) * u;
+        for (const side of [-1, 1]) railPosts.push({ x: px + s.nx * side * 1.45, z: pz + s.nz * side * 1.45, y: 2.6 });
+      }
+      for (const side of [-1, 1]) {
+        const m = new THREE.Mesh(new THREE.BoxGeometry(s.L, .055, .055), metal);
+        m.position.set(s.cx + s.nx * side * 1.45, 3.62, s.cz + s.nz * side * 1.45); m.rotation.y = -s.a; details.add(m);
+      }
+    }
+    makeInst(new THREE.BoxGeometry(.08, 1.05, .08).translate(0, .525, 0), metal, railPosts, (o, it) => { o.position.set(it.x, it.y, it.z); o.rotation.set(0, 0, 0); o.scale.setScalar(1); });
+    // رادار دوار على برج المراقبة
+    const mast = new THREE.Mesh(new THREE.CylinderGeometry(.05, .07, 3.2, 8), metal);
+    mast.position.set(115, 28.6, 112); details.add(mast);
+    radar = new THREE.Group(); radar.position.set(115, 29.7, 112);
+    const radarBar = new THREE.Mesh(new THREE.BoxGeometry(2.6, .15, .28), mat('#d7dce0', { metalness: .55, roughness: .38 })); radar.add(radarBar);
+    details.add(radar);
+  }
 
   // خريطة الأعماق (متر) — قيمة سالبة = يابسة
   const segD = (x, z, ax, az, bx, bz) => { const dx = bx - ax, dz = bz - az, t = clamp(((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz), 0, 1); return Math.hypot(x - ax - dx * t, z - az - dz * t); };
@@ -258,7 +346,8 @@ export function buildHarbor(scene, region) {
 
   function update(t, night) {
     for (const l of lights) { const c = night ? lightAt(l.pat, t + l.phase) : null; l.lampMat.color.set(c ? l.col : '#444'); l.glow.visible = !!c; }
+    if (radar) radar.rotation.y = t * .85;
     postGlows.forEach(g => g.visible = night); facades.forEach(m => m.emissiveIntensity = night ? .7 : 0);
   }
-  return { root, colliders, depth, foam, berths, TARGET_BERTH, ALONGSIDE, moored, update, scenery };
+  return { root, colliders, depth, foam, berths, TARGET_BERTH, ALONGSIDE, moored, update, scenery, details, quality };
 }
