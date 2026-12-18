@@ -2,16 +2,24 @@
 // دالة الارتفاع في JavaScript مطابقة للـ shader ليطفو الزورق والعوّامات بدقة.
 // الواقعية: خامة تموجات waternormals من مستودع three.js، ولون المياه الضحلة من خريطة الأعماق،
 // ورغوة تكسّر الأمواج عند الصخور والشاطئ، وهدوء الأمواج داخل الميناء خلف كاسري الأمواج (shelter).
+// الإصدار العالي يضيف أمواجًا قصيرة إضافية وانعكاسًا أكثر خشونة وتشتتًا ضوئيًا تحت السطح؛
+// والإصدار المنخفض يبقي الأمواج الأساسية والتكلفة الأقل للنظارة.
 import { T } from '../i18n.js';
 import * as THREE from 'three';
 import { D2R } from '../util.js';
 
 export const SEAS = [
-  { name: T('هادئ', 'Calm'),   amp: [.04, .025, .015, .01, .006], len: [26, 16, 9, 5.5, 3.4], dir: [0, 25, -30, 55, -60] },
-  { name: T('خفيف', 'Slight'),   amp: [.16, .1, .06, .035, .018], len: [36, 22, 13, 7, 4.2],  dir: [0, 22, -28, 50, -55] },
-  { name: T('متوسط', 'Moderate'),  amp: [.42, .26, .14, .07, .035], len: [52, 31, 18, 9.5, 5.5], dir: [0, 18, -24, 45, -50] },
-  { name: T('مضطرب', 'Rough'),  amp: [.85, .5, .26, .12, .05],  len: [75, 44, 25, 13, 7],    dir: [0, 15, -22, 40, -45] },
+  { name: T('هادئ', 'Calm'),     amp: [.030, .018, .011, .007, .004, .0025, .0015], len: [38, 24, 15, 9.5, 6, 3.8, 2.5], dir: [0, 24, -30, 52, -58, 16, -42] },
+  { name: T('خفيف', 'Slight'),   amp: [.150, .090, .055, .030, .018, .010, .006],   len: [52, 34, 22, 13, 8, 5, 3.2],       dir: [0, 21, -27, 49, -54, 18, -46] },
+  { name: T('متوسط', 'Moderate'), amp: [.420, .260, .150, .080, .040, .022, .012],   len: [78, 52, 33, 20, 12, 7.5, 4.6],     dir: [0, 17, -23, 44, -48, 20, -50] },
+  { name: T('مضطرب', 'Rough'),   amp: [.820, .500, .270, .140, .070, .040, .022],   len: [105, 68, 44, 26, 16, 10, 6],        dir: [0, 14, -21, 39, -44, 22, -54] },
 ];
+
+// إعدادات الجودة: كل ما يضيف تكلفة معتبرة يمكن إيقافه من خيار «جودة الرسومات» الموجود.
+export const OCEAN_QUALITY = {
+  low:  { waves: 5, geometry: [120, 96], extraNormal: false, roughReflection: false, subsurface: false, windStreaks: false },
+  high: { waves: 7, geometry: [180, 168], extraNormal: true, roughReflection: true, subsurface: true, windStreaks: true },
+};
 
 const NOISE = `
 float hash(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}
@@ -34,33 +42,42 @@ function radialGeometry(rings, segs, r0, growth) {
 
 // حدود حقل العمق/الحماية (م)
 const FX0 = -900, FX1 = 700, FZ0 = -1000, FZ1 = 200, FN = 4; // دقة 4 م
+const MAX_WAVES = 7;
 
 export class Ocean {
   constructor(scene, envCube, lowQuality) {
     this.W = []; // [dx,dz,k,A,omega,phase]
+    this.low = !!lowQuality;
+    this.quality = this.low ? 'low' : 'high';
+    this.cfg = OCEAN_QUALITY[this.quality];
+    this.waveCount = this.cfg.waves;
+    this.features = { ...this.cfg, wakeFoam: true, coastalFoam: false };
     this.U = {
       uT: { value: 0 }, uEnv: { value: envCube }, uSunDir: { value: new THREE.Vector3(0, 1, 0) }, uSunCol: { value: new THREE.Color(1, 1, 1) },
       uDeep: { value: new THREE.Color('#05293d') }, uScat: { value: new THREE.Color('#13707c') }, uFog: { value: new THREE.Color('#a9c0d3') },
       uFogN: { value: 250 }, uFogF: { value: 7000 }, uAmb: { value: 1 }, uFoamTh: { value: 1 }, uFoam: { value: 0 }, uWind: { value: new THREE.Vector2(1, 0) },
-      uWa: { value: Array.from({ length: 5 }, () => new THREE.Vector4()) }, uWb: { value: Array.from({ length: 5 }, () => new THREE.Vector4()) },
+      uWa: { value: Array.from({ length: MAX_WAVES }, () => new THREE.Vector4()) }, uWb: { value: Array.from({ length: MAX_WAVES }, () => new THREE.Vector4()) },
       uNrm: { value: null }, uHasN: { value: 0 }, uField: { value: null }, uFieldB: { value: new THREE.Vector4(FX0, FZ0, FX1 - FX0, FZ1 - FZ0) }, uHasF: { value: 0 },
     };
     new THREE.TextureLoader().load('vendor/textures/waternormals.jpg', t => { t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 4; this.U.uNrm.value = t; this.U.uHasN.value = 1; });
-    const geo = lowQuality ? radialGeometry(120, 96, .7, 1.075) : radialGeometry(170, 160, .45, 1.06);
+    const geo = radialGeometry(this.cfg.geometry[0], this.cfg.geometry[1], this.low ? .7 : .44, this.low ? 1.075 : 1.058);
     const mat = new THREE.ShaderMaterial({
       uniforms: this.U,
-      vertexShader: `uniform float uT,uHasF;uniform vec4 uWa[5];uniform vec4 uWb[5];uniform sampler2D uField;uniform vec4 uFieldB;varying vec3 vW;varying vec3 vN;varying vec2 vCrest;varying vec2 vF;
+      defines: { HIGH_QUALITY: this.low ? 0 : 1, WAVE_COUNT: this.waveCount },
+      vertexShader: `uniform float uT,uHasF;uniform vec4 uWa[7];uniform vec4 uWb[7];uniform sampler2D uField;uniform vec4 uFieldB;varying vec3 vW;varying vec3 vN;varying vec2 vCrest;varying vec3 vF;
       void main(){vec3 p=(modelMatrix*vec4(position,1.)).xyz;float h=0.,dx=0.,dz=0.,bend=0.;
-      vec2 fuv=(p.xz-uFieldB.xy)/uFieldB.zw;vec2 f=vec2(1.,1.);if(uHasF>.5&&fuv.x>0.&&fuv.y>0.&&fuv.x<1.&&fuv.y<1.)f=texture2D(uField,fuv).rg;
-      for(int i=0;i<5;i++){
+      vec2 fuv=(p.xz-uFieldB.xy)/uFieldB.zw;vec4 field=vec4(1.,1.,0.,1.);
+      if(uHasF>.5&&fuv.x>0.&&fuv.y>0.&&fuv.x<1.&&fuv.y<1.)field=texture2D(uField,fuv);
+      float f=field.g;
+      for(int i=0;i<WAVE_COUNT;i++){
         vec4 a=uWa[i];float ph=a.z*(a.x*p.x+a.y*p.z)-uWb[i].x*uT+uWb[i].y;
         float wave=a.w*sin(ph);h+=wave;bend+=wave*a.z*a.z;
         float c=a.w*a.z*cos(ph);dx+=c*a.x;dz+=c*a.y;
       }
-      h*=f.g;dx*=f.g;dz*=f.g;vF=f;
+      h*=f;dx*=f;dz*=f;vF=field.rgb;
       p.y=h;vW=p;vN=normalize(vec3(-dx,1.,-dz));vCrest=vec2(h,bend*f.g);gl_Position=projectionMatrix*viewMatrix*vec4(p,1.);}`,
       fragmentShader: `uniform samplerCube uEnv;uniform sampler2D uNrm;uniform vec3 uSunDir,uSunCol,uDeep,uScat,uFog;uniform float uT,uFogN,uFogF,uAmb,uFoamTh,uFoam,uHasN;uniform vec2 uWind;
-      varying vec3 vW;varying vec3 vN;varying vec2 vCrest;varying vec2 vF;${NOISE}
+      varying vec3 vW;varying vec3 vN;varying vec2 vCrest;varying vec3 vF;${NOISE}
       float rp(vec2 p){return noise(p)*.55+noise(p*2.13+3.1)*.3+noise(p*4.7+7.7)*.15;}
       void main(){vec2 w=uWind*uT;float d=length(cameraPosition-vW);float fade=1.-smoothstep(40.,500.,d);
       vec2 q2=vW.xz*.11-w*.3;float s0=noise(q2),sx=noise(q2+vec2(.1,0.)),sz=noise(q2+vec2(0.,.1));
@@ -70,6 +87,10 @@ export class Ocean {
         vec2 b=texture2D(uNrm,vW.xz*.13-w.yx*.08).rg*2.-1.;
         vec2 c=texture2D(uNrm,vW.xz*.011+w*.012).rg*2.-1.;
         vec2 capillary=(a+b*.7)*(.42*fade)+c*(.25*min(1.,fade*4.));
+        #if HIGH_QUALITY
+          vec2 fine=texture2D(uNrm,vW.xz*.31-w*.13).rg*2.-1.;
+          capillary+=fine*.15*fade;
+        #endif
         det=vec3(capillary.x,0.,capillary.y)*mix(.38,1.,vF.g); // داخل الميناء المحمي سطح أنعم يعكس أكثر
       }else{
         vec2 q=vW.xz*.55+w*.9;float e=.08;
@@ -82,11 +103,23 @@ export class Ocean {
       // Below-horizon rays meet other waves, not the mirrored upper sky.
       float skyVis=smoothstep(-.12,.055,r.y);
       vec3 refl=textureCube(uEnv,vec3(r.x,max(r.y,.001),r.z)).rgb;
+      #if HIGH_QUALITY
+        // سحب نحو سطح أكثر خشونة: عيّنة ثانية بانحراف طفيف تمنع الانعكاس المرآوي الحاد
+        vec3 n2=normalize(n+vec3(det.x,0.,det.z)*.55);
+        vec3 r2=reflect(-v,n2);
+        refl=mix(refl,textureCube(uEnv,vec3(r2.x,max(r2.y,.001),r2.z)).rgb,.30);
+      #endif
       float crest=clamp(vCrest.x/(uFoamTh*1.6)+.5,0.,1.);
       float dep=vF.r*25.;float sh=1.-smoothstep(.4,6.,dep);sh*=sh;
       vec3 body=(uDeep+uScat*(.25+.6*crest)*(.5+.5*max(uSunDir.y,0.)))*uAmb;
       body=mix(body,vec3(.13,.46,.44)*uAmb*(.6+.4*max(uSunDir.y,0.)),sh*.8);
       body=mix(body,vec3(.55,.62,.5)*uAmb,(1.-smoothstep(.2,1.4,dep))*.55);
+      #if HIGH_QUALITY
+        // تشتت تحت السطح (subsurface scattering) على وجوه الموج المضاءة من الخلف
+        float backlight=pow(clamp(dot(-v,uSunDir)*.5+.5,0.,1.),4.);
+        float sss=backlight*clamp(max(vCrest.x,0.)/max(uFoamTh,.15),0.,1.);
+        body+=uScat*uSunCol*sss*.12;
+      #endif
       vec3 col=mix(body,refl,F*mix(.26,1.,skyVis));
       float sd=max(dot(r,uSunDir),0.);
       float glitter=(pow(sd,600.)*14.+pow(sd,70.)*.35)*smoothstep(0.,.035,r.y);
@@ -100,6 +133,12 @@ export class Ocean {
         float patches=noise(drift*.65+7.1)*.72+grain*.28;
         foam=breaking*smoothstep(.31,.68,patches)*uFoam*(1.-smoothstep(160.,650.,d));
       }
+      #if HIGH_QUALITY
+        // خطوط رغوة طويلة تهب مع الريح في البحر المتوسط والمضطرب
+        vec2 across=vec2(-uWind.y,uWind.x);
+        float streak=noise(vec2(dot(vW.xz,across)*.055,dot(vW.xz,uWind)*.17-uT*.018));
+        foam=max(foam,smoothstep(.64,.86,streak)*uFoam*.20*(1.-smoothstep(260.,650.,d)));
+      #endif
       if(dep<1.1){
         float surf=(1.-smoothstep(.15,1.1,dep))*smoothstep(.3,.75,noise(vW.xz*.9+vec2(uT*.4,-uT*.25)))*(.35+.65*(.5+.5*sin(uT*1.3+dep*4.)));
         foam=max(foam,surf*.85);
@@ -119,12 +158,17 @@ export class Ocean {
 
   setSea(state, windFromDeg, windKn) {
     const s = SEAS[state] || SEAS[1], toward = (windFromDeg + 180) * D2R;
-    this.W = s.amp.map((A, i) => {
+    this.W = [];
+    for (let i = 0; i < this.waveCount; i++) {
       const a = toward + s.dir[i] * D2R, k = 2 * Math.PI / s.len[i];
-      return [Math.sin(a), -Math.cos(a), k, A, Math.sqrt(9.81 * k), i * 1.7 + 0.3];
-    });
-    this.W.forEach((w, i) => { this.U.uWa.value[i].set(w[0], w[1], w[2], w[3]); this.U.uWb.value[i].set(w[4], w[5], 0, 0); });
-    this.ampSum = s.amp.reduce((a, b) => a + b, 0);
+      this.W.push([Math.sin(a), -Math.cos(a), k, s.amp[i] || 0, Math.sqrt(9.81 * k), i * 1.7 + 0.3]);
+    }
+    for (let i = 0; i < MAX_WAVES; i++) {
+      const w = this.W[i];
+      if (w) { this.U.uWa.value[i].set(w[0], w[1], w[2], w[3]); this.U.uWb.value[i].set(w[4], w[5], 0, 0); }
+      else { this.U.uWa.value[i].set(0, 0, 0, 0); this.U.uWb.value[i].set(0, 0, 0, 0); }
+    }
+    this.ampSum = this.W.reduce((a, w) => a + w[3], 0);
     this.U.uFoamTh.value = this.ampSum * .55;
     this.U.uFoam.value = state >= 2 ? (state === 3 ? .9 : .5) : (windKn > 14 ? .25 : 0);
     const f = Math.min(windKn, 25) / 25 * .6 + .15;
@@ -132,8 +176,8 @@ export class Ocean {
     this.state = state;
   }
 
-  // حقل العمق (R) ومعامل حماية الأمواج (G): داخل الميناء تنخفض الأمواج إلى نحو الربع
-  setField(depthFn, shelterFn) {
+  // حقل العمق (R) ومعامل حماية الأمواج (G) ورغوة الساحل (B): داخل الميناء تنخفض الأمواج إلى نحو الربع
+  setField(depthFn, shelterFn, foamFn) {
     const W = Math.round((FX1 - FX0) / FN), H = Math.round((FZ1 - FZ0) / FN), d = new Uint8Array(W * H * 4), g = new Float32Array(W * H);
     for (let j = 0; j < H; j++) for (let i = 0; i < W; i++) { const x = FX0 + (i + .5) * FN, z = FZ0 + (j + .5) * FN; g[j * W + i] = shelterFn(x, z); }
     // تنعيم معامل الحماية (انتقال تدريجي عند المدخل)
@@ -141,7 +185,9 @@ export class Ocean {
     for (let j = 0; j < H; j++) for (let i = 0; i < W; i++) { let s = 0, n = 0; for (let v = -r; v <= r; v++) for (let u = -r; u <= r; u++) { const ii = i + u, jj = j + v; if (ii >= 0 && jj >= 0 && ii < W && jj < H) { s += g[jj * W + ii]; n++; } } b[j * W + i] = s / n; }
     for (let j = 0; j < H; j++) for (let i = 0; i < W; i++) {
       const x = FX0 + (i + .5) * FN, z = FZ0 + (j + .5) * FN, k = (j * W + i) * 4, dep = depthFn(x, z);
-      d[k] = Math.round(Math.max(0, Math.min(25, dep < 0 ? 0 : dep)) / 25 * 255); d[k + 1] = Math.round(b[j * W + i] * 255); d[k + 2] = 0; d[k + 3] = 255;
+      d[k] = Math.round(Math.max(0, Math.min(25, dep < 0 ? 0 : dep)) / 25 * 255); d[k + 1] = Math.round(b[j * W + i] * 255);
+      d[k + 2] = foamFn ? Math.round(Math.max(0, Math.min(1, foamFn(x, z))) * 255) : 0;
+      d[k + 3] = 255;
     }
     const tex = new THREE.DataTexture(d, W, H, THREE.RGBAFormat); tex.magFilter = tex.minFilter = THREE.LinearFilter; tex.needsUpdate = true;
     this.U.uField.value = tex; this.U.uHasF.value = 1; this.field = { d, W, H };
@@ -161,7 +207,9 @@ export class Ocean {
   }
 
   setLook(sky, p) {
-    this.U.uSunDir.value.copy(sky.sunDir); this.U.uSunCol.value.set(p.sunC).multiplyScalar(p.sun > 0 ? 1 : 0);
+    this.U.uSunDir.value.copy(sky.glintDir || sky.sunDir);
+    const col = sky.glintColor || p.sunC;
+    this.U.uSunCol.value.copy(col).multiplyScalar(sky.glintStrength ?? (p.sun > 0 ? 1 : 0));
     this.U.uFog.value.copy(sky.fogColor); this.U.uFogN.value = sky.scene.fog.near; this.U.uFogF.value = sky.scene.fog.far;
     this.U.uAmb.value = p.amb; this.U.uEnv.value = sky.cubeRT.texture;
   }
