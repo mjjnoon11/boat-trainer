@@ -39,7 +39,7 @@ renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadow
 const scene = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(68, innerWidth / innerHeight, .05, 30000); scene.add(camera);
 
-const sky = new SkySystem(renderer, scene);
+const sky = new SkySystem(renderer, scene, low);
 if (low) sky.sun.shadow.mapSize.set(1024, 1024);
 const ocean = new Ocean(scene, sky.cubeRT.texture, low);
 const harbor = buildHarbor(scene, S.region);
@@ -332,7 +332,7 @@ function frame(now) {
   hitEl.style.opacity = xr.active ? 0 : dyn.flash.toFixed(3);
   // العالم
   camera.getWorldPosition(camWP);
-  ocean.update(t, camWP, ix, iz, ipsi, app.paused ? 0 : waterSpeed); sky.follow(app.boatView, camWP);
+  ocean.update(t, camWP, ix, iz, ipsi, app.paused ? 0 : waterSpeed); sky.follow(app.boatView, camWP, t);
   harbor.update(t, app.night); harbor.scenery.update(t, app.night, camWP); updateMarks(marks.list, t, ocean, app.night);
   life.update(t, dt, app.env.wind, app.night, ocean);
   props.update(t, ocean); dyn.frame(dt, t); traffic.frame(t, ocean, app.night, ix, iz);
