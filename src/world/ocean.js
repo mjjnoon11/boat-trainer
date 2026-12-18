@@ -160,14 +160,15 @@ export class Ocean {
         vec2 rel=vW.xz-uBoat.xy;
         float bFwd=dot(rel,uBoatDir), bRight=dot(rel,vec2(-uBoatDir.y,uBoatDir.x));
         float bSpeed=smoothstep(.35,4.2,uBoat.z);
-        float bowW=exp(-pow((abs(bRight)-1.30)/.58,2.))*smoothstep(-2.6,-.7,bFwd)*(1.-smoothstep(4.0,6.2,bFwd));
-        float transom=exp(-pow((bFwd+3.15)/1.2,2.))*exp(-pow(bRight/1.55,2.));
+        float bowDX=(abs(bRight)-1.30)/.58, trZ=(bFwd+3.15)/1.2, trX=bRight/1.55, ctrX=bRight/1.65;
+        float bowW=exp(-bowDX*bowDX)*smoothstep(-2.6,-.7,bFwd)*(1.-smoothstep(4.0,6.2,bFwd));
+        float transom=exp(-trZ*trZ)*exp(-trX*trX);
         float behind=max(0.,-3.2-bFwd);
-        float center=exp(-pow(bRight/1.65,2.))*smoothstep(0.,4.5,behind+.3)*exp(-behind/30.);
+        float center=exp(-ctrX*ctrX)*smoothstep(0.,4.5,behind+.3)*exp(-behind/30.);
         float wake=(bowW*.9+transom*.55+center*.55)*bSpeed;
         #if HIGH_QUALITY
-          float vLine=abs(bRight-behind*.36);
-          float arms=exp(-pow(vLine/1.15,2.))*smoothstep(.2,7.,behind)*exp(-behind/48.);
+          float vLine=abs(bRight-behind*.36), armX=vLine/1.15;
+          float arms=exp(-armX*armX)*smoothstep(.2,7.,behind)*exp(-behind/48.);
           wake+=arms*.42*bSpeed;
         #endif
         wake*=.42+.58*noise(vW.xz*1.7+vec2(uT*.13,-uT*.17));
@@ -179,8 +180,8 @@ export class Ocean {
       #if HIGH_QUALITY
         if(uBoat.w>.5){
           vec2 spp=vW.xz-(uBoat.xy-uSunDir.xz/max(uSunDir.y,.22)*1.4);
-          float sf=dot(spp,uBoatDir), sr=dot(spp,vec2(-uBoatDir.y,uBoatDir.x));
-          float shade=exp(-pow(sf/4.3,2.)-pow(sr/2.0,2.))*smoothstep(.02,.35,uSunDir.y);
+          float sf=dot(spp,uBoatDir), sr=dot(spp,vec2(-uBoatDir.y,uBoatDir.x)), shF=sf/4.3, shR=sr/2.0;
+          float shade=exp(-shF*shF-shR*shR)*smoothstep(.02,.35,uSunDir.y);
           col*=1.-shade*.20;
         }
       #endif
