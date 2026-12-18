@@ -17,8 +17,8 @@ export const SEAS = [
 
 // إعدادات الجودة: كل ما يضيف تكلفة معتبرة يمكن إيقافه من خيار «جودة الرسومات» الموجود.
 export const OCEAN_QUALITY = {
-  low:  { waves: 5, geometry: [120, 96], extraNormal: false, roughReflection: false, subsurface: false, windStreaks: false },
-  high: { waves: 7, geometry: [180, 168], extraNormal: true, roughReflection: true, subsurface: true, windStreaks: true },
+  low:  { waves: 5, geometry: [120, 96], extraNormal: false, roughReflection: false, subsurface: false, windStreaks: false, wake: .8 },
+  high: { waves: 7, geometry: [180, 168], extraNormal: true, roughReflection: true, subsurface: true, windStreaks: true, wake: 1 },
 };
 
 const NOISE = `
@@ -58,6 +58,8 @@ export class Ocean {
       uFogN: { value: 250 }, uFogF: { value: 7000 }, uAmb: { value: 1 }, uFoamTh: { value: 1 }, uFoam: { value: 0 }, uWind: { value: new THREE.Vector2(1, 0) },
       uWa: { value: Array.from({ length: MAX_WAVES }, () => new THREE.Vector4()) }, uWb: { value: Array.from({ length: MAX_WAVES }, () => new THREE.Vector4()) },
       uNrm: { value: null }, uHasN: { value: 0 }, uField: { value: null }, uFieldB: { value: new THREE.Vector4(FX0, FZ0, FX1 - FX0, FZ1 - FZ0) }, uHasF: { value: 0 },
+      // حالة الزورق لرغوة المقدمة والمؤخرة والظل الملامس: x,z، السرعة عبر الماء، فعال
+      uBoat: { value: new THREE.Vector4(0, 0, 0, 0) }, uBoatDir: { value: new THREE.Vector2(0, -1) }, uWake: { value: this.cfg.wake ?? 1 },
     };
     new THREE.TextureLoader().load('vendor/textures/waternormals.jpg', t => { t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 4; this.U.uNrm.value = t; this.U.uHasN.value = 1; });
     const geo = radialGeometry(this.cfg.geometry[0], this.cfg.geometry[1], this.low ? .7 : .44, this.low ? 1.075 : 1.058);
@@ -77,6 +79,7 @@ export class Ocean {
       h*=f;dx*=f;dz*=f;vF=field.rgb;
       p.y=h;vW=p;vN=normalize(vec3(-dx,1.,-dz));vCrest=vec2(h,bend*f.g);gl_Position=projectionMatrix*viewMatrix*vec4(p,1.);}`,
       fragmentShader: `uniform samplerCube uEnv;uniform sampler2D uNrm;uniform vec3 uSunDir,uSunCol,uDeep,uScat,uFog;uniform float uT,uFogN,uFogF,uAmb,uFoamTh,uFoam,uHasN;uniform vec2 uWind;
+      uniform vec4 uBoat;uniform vec2 uBoatDir;uniform float uWake;
       varying vec3 vW;varying vec3 vN;varying vec2 vCrest;varying vec3 vF;${NOISE}
       float rp(vec2 p){return noise(p)*.55+noise(p*2.13+3.1)*.3+noise(p*4.7+7.7)*.15;}
       void main(){vec2 w=uWind*uT;float d=length(cameraPosition-vW);float fade=1.-smoothstep(40.,500.,d);
@@ -143,7 +146,44 @@ export class Ocean {
         float surf=(1.-smoothstep(.15,1.1,dep))*smoothstep(.3,.75,noise(vW.xz*.9+vec2(uT*.4,-uT*.25)))*(.35+.65*(.5+.5*sin(uT*1.3+dep*4.)));
         foam=max(foam,surf*.85);
       }
+      // رغوة الساحل والكواسر: القناة B من حقل العمق (تُملأ من دالة harbor.foam)
+      if(vF.b>.001){
+        vec2 fq=vW.xz*.75+vec2(uT*.46,-uT*.27);
+        float fnoise=noise(fq)*.65+noise(fq*2.3+4.1)*.35;
+        #if HIGH_QUALITY
+          fnoise+=noise(fq*5.1-2.7)*.18;
+        #endif
+        foam=max(foam,vF.b*smoothstep(.30,.67,fnoise)*(.42+.58*(.5+.5*sin(uT*1.15+vF.b*6.)))*.92);
+      }
+      // رغوة مقدمة الزورق ومؤخرته وأذرع الأثر على شكل V
+      if(uBoat.w>.5){
+        vec2 rel=vW.xz-uBoat.xy;
+        float bFwd=dot(rel,uBoatDir), bRight=dot(rel,vec2(-uBoatDir.y,uBoatDir.x));
+        float bSpeed=smoothstep(.35,4.2,uBoat.z);
+        float bowW=exp(-pow((abs(bRight)-1.30)/.58,2.))*smoothstep(-2.6,-.7,bFwd)*(1.-smoothstep(4.0,6.2,bFwd));
+        float transom=exp(-pow((bFwd+3.15)/1.2,2.))*exp(-pow(bRight/1.55,2.));
+        float behind=max(0.,-3.2-bFwd);
+        float center=exp(-pow(bRight/1.65,2.))*smoothstep(0.,4.5,behind+.3)*exp(-behind/30.);
+        float wake=(bowW*.9+transom*.55+center*.55)*bSpeed;
+        #if HIGH_QUALITY
+          float vLine=abs(bRight-behind*.36);
+          float arms=exp(-pow(vLine/1.15,2.))*smoothstep(.2,7.,behind)*exp(-behind/48.);
+          wake+=arms*.42*bSpeed;
+        #endif
+        wake*=.42+.58*noise(vW.xz*1.7+vec2(uT*.13,-uT*.17));
+        wake*=1.-smoothstep(300.,600.,d);
+        foam=max(foam,wake*min(1.,uWake));
+      }
       col=mix(col,vec3(.85,.88,.9)*max(uAmb,.08),foam);
+      // ظل ملامس خفيف للزورق على الماء في الجودة العالية فقط
+      #if HIGH_QUALITY
+        if(uBoat.w>.5){
+          vec2 spp=vW.xz-(uBoat.xy-uSunDir.xz/max(uSunDir.y,.22)*1.4);
+          float sf=dot(spp,uBoatDir), sr=dot(spp,vec2(-uBoatDir.y,uBoatDir.x));
+          float shade=exp(-pow(sf/4.3,2.)-pow(sr/2.0,2.))*smoothstep(.02,.35,uSunDir.y);
+          col*=1.-shade*.20;
+        }
+      #endif
       col=mix(col,uFog,clamp((d-uFogN)/(uFogF-uFogN),0.,1.));
       gl_FragColor=vec4(col,1.);
       #include <tonemapping_fragment>
@@ -191,6 +231,7 @@ export class Ocean {
     }
     const tex = new THREE.DataTexture(d, W, H, THREE.RGBAFormat); tex.magFilter = tex.minFilter = THREE.LinearFilter; tex.needsUpdate = true;
     this.U.uField.value = tex; this.U.uHasF.value = 1; this.field = { d, W, H };
+    this.features.coastalFoam = !!foamFn;
   }
   // معامل الحماية عند نقطة — استيفاء ثنائي مطابق لعيّنة الـ GPU
   shelter(x, z) {
@@ -214,8 +255,17 @@ export class Ocean {
     this.U.uAmb.value = p.amb; this.U.uEnv.value = sky.cubeRT.texture;
   }
 
-  update(t, camPos) {
+  update(t, camPos, x, z, psi, speed) {
     this.U.uT.value = t;
     this.mesh.position.set(Math.round(camPos.x), 0, Math.round(camPos.z));
+    // حالة القارب اختيارية: إن مُرّرت تُرسم رغوة المقدمة/المؤخرة والظل الملامس
+    if (Number.isFinite(x) && Number.isFinite(z) && Number.isFinite(psi)) {
+      const s = Number.isFinite(speed) ? Math.max(0, speed) : 0;
+      this.U.uBoat.value.set(x, z, s, 1);
+      this.U.uBoatDir.value.set(Math.sin(psi), -Math.cos(psi));
+    } else {
+      this.U.uBoat.value.set(0, 0, 0, 0);
+      this.U.uBoatDir.value.set(0, -1);
+    }
   }
 }

@@ -79,7 +79,7 @@ export function simpleBoat(len, beam, color, kind = 'motor') {
 }
 
 export function buildHarbor(scene, region) {
-  const colliders = [], lights = [], root = new THREE.Group(); scene.add(root);
+  const colliders = [], lights = [], foamSegs = [], root = new THREE.Group(); scene.add(root);
   const concrete = mat('#bdb7ab'), rockM = mat('#ffffff', { vertexColors: true, roughness: .95, flatShading: true }), woodM = mat('#c9a27a'), floatM = mat('#d9d9d2'), fenderM = mat('#1b2f55', { roughness: .5 });
   // خشب أرضية المرسى (خامة hardwood2 من مستودع three.js)
   new THREE.TextureLoader().load('vendor/textures/hardwood2_diffuse.jpg', t => { t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(1, 6); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; woodM.map = t; woodM.needsUpdate = true; });
@@ -124,9 +124,12 @@ export function buildHarbor(scene, region) {
       c.lerp(new THREE.Color('#56624a'), wet * .7); rockCol.push(c);
     }
     colliders.push(makeOBB(cx, cz, L / 2 + 3, 6.5, a, 'rock', .1));
+    foamSegs.push({ ax, az, bx, bz, hw: 12 }); // نطاق تكسّر الأمواج حول جسم الكاسر
   };
   breakwater(-130, 92, -130, -48); breakwater(-130, -48, -26, -62);
   breakwater(130, 92, 130, -48); breakwater(130, -48, 26, -62);
+  // شريط الرغوة عند خط الشاطئ أمام المدينة
+  foamSegs.push({ ax: -600, az: 86.5, bx: 600, bz: 86.5, hw: 6 });
   { const im = new THREE.InstancedMesh(rockGeo, rockM, rocks.length), o = new THREE.Object3D();
     rocks.forEach((r, i) => { o.position.set(r[0], r[3], r[1]); o.scale.set(r[2] * (1 + R() * .4), r[2] * (.65 + R() * .3), r[2] * (1 + R() * .4)); o.rotation.set(R() * 3, R() * 3, R() * 3); o.updateMatrix(); im.setMatrixAt(i, o.matrix); im.setColorAt(i, rockCol[i]); });
     im.castShadow = im.receiveShadow = true; root.add(im); }
@@ -240,9 +243,22 @@ export function buildHarbor(scene, region) {
     return d;
   }
 
+  // كمية رغوة الساحل/الكواسر عند نقطة (0..1) — تُكتب في القناة B لحقل المحيط
+  function foam(x, z) {
+    if (z > 88) return 0;
+    let f = 0;
+    for (const s of foamSegs) {
+      const d = segD(x, z, s.ax, s.az, s.bx, s.bz);
+      if (d >= s.hw) continue;
+      const t = clamp(1 - d / s.hw, 0, 1);
+      f = Math.max(f, t * t * (3 - 2 * t));
+    }
+    return f;
+  }
+
   function update(t, night) {
     for (const l of lights) { const c = night ? lightAt(l.pat, t + l.phase) : null; l.lampMat.color.set(c ? l.col : '#444'); l.glow.visible = !!c; }
     postGlows.forEach(g => g.visible = night); facades.forEach(m => m.emissiveIntensity = night ? .7 : 0);
   }
-  return { root, colliders, depth, berths, TARGET_BERTH, ALONGSIDE, moored, update, scenery };
+  return { root, colliders, depth, foam, berths, TARGET_BERTH, ALONGSIDE, moored, update, scenery };
 }

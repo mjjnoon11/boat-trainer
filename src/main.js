@@ -44,7 +44,7 @@ if (low) sky.sun.shadow.mapSize.set(1024, 1024);
 const ocean = new Ocean(scene, sky.cubeRT.texture, low);
 const harbor = buildHarbor(scene, S.region);
 // حقل العمق للون المياه الضحلة، ومعامل الحماية: الأمواج داخل الميناء خلف كاسري الأمواج نحو 22% من الخارج
-ocean.setField(harbor.depth, (x, z) => (x > -128 && x < 128 && z > -56 && z < 95 ? .22 : 1));
+ocean.setField(harbor.depth, (x, z) => (x > -128 && x < 128 && z > -56 && z < 95 ? .22 : 1), harbor.foam);
 const marks = createMarks(scene, S.region);
 const bm = buildBoat(); scene.add(bm.group);
 bm.group.rotation.order = 'YXZ';
@@ -332,7 +332,7 @@ function frame(now) {
   hitEl.style.opacity = xr.active ? 0 : dyn.flash.toFixed(3);
   // العالم
   camera.getWorldPosition(camWP);
-  ocean.update(t, camWP); sky.follow(app.boatView, camWP);
+  ocean.update(t, camWP, ix, iz, ipsi, app.paused ? 0 : waterSpeed); sky.follow(app.boatView, camWP);
   harbor.update(t, app.night); harbor.scenery.update(t, app.night, camWP); updateMarks(marks.list, t, ocean, app.night);
   life.update(t, dt, app.env.wind, app.night, ocean);
   props.update(t, ocean); dyn.frame(dt, t); traffic.frame(t, ocean, app.night, ix, iz);
