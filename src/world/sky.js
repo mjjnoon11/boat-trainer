@@ -5,10 +5,10 @@ import { D2R, lerp } from '../util.js';
 
 // أوقات اليوم: النهار، الغروب/الشروق المنخفض، الفجر الداخلي، والليل. الواجهة تعرض حاليًا نهار/غروب/ليل.
 const TOD = {
-  day:   { elev: 52, az: 205, turb: 2.8, ray: .86, mie: .004, g: .78, exp: .5, sun: 3.5, sunC: '#fff4e4', hemi: 1.0,  fog: '#a9c0d3', amb: 1.0, moonElev: -18, moonAz: 110, moonI: 0,   moonFade: 0,   moonC: '#dfe8ff', stars: 0,   cloudCover: .58, cloudOpacity: .88 },
-  dusk:  { elev: 1.7,  az: 274, turb: 9.5, ray: 3.2, mie: .008, g: .82, exp: .59, sun: 2.35, sunC: '#ffa15c', hemi: .44,  fog: '#c48d76', amb: .47, moonElev: 17,  moonAz: 78,  moonI: .06, moonFade: .32,  moonC: '#d8e3ff', stars: .1,  cloudCover: .54, cloudOpacity: .86 },
-  dawn:  { elev: 4.0,  az: 86,  turb: 8.5, ray: 2.7, mie: .007, g: .80, exp: .56, sun: 2.1,  sunC: '#ffad7a', hemi: .46,  fog: '#bf9e9c', amb: .44, moonElev: 12,  moonAz: 255, moonI: .04, moonFade: .16,  moonC: '#d9e2ff', stars: .12, cloudCover: .56, cloudOpacity: .86 },
-  night: { elev: -16, az: 274,  turb: 2,   ray: .45,  mie: .0025,g: .70, exp: 1.02,sun: 0,    sunC: '#ffffff', hemi: .045, fog: '#0a1221', amb: .04, moonElev: 38,  moonAz: 68,  moonI: .58, moonFade: 1,    moonC: '#dce7ff', stars: 1,    cloudCover: .50, cloudOpacity: .80 },
+  day:   { elev: 52, az: 205, turb: 2.9, ray: .89, mie: .003, g: .76, exp: .51, sun: 3.4, sunC: '#fff3e2', hemi: 1.0,  fog: '#a9c0d3', amb: 1.0, moonElev: -18, moonAz: 110, moonI: 0,   moonFade: 0,   moonC: '#dfe8ff', stars: 0,   cloudCover: .58, cloudOpacity: .88, sunDisc: .55, sunPower: 1 },
+  dusk:  { elev: 1.7,  az: 274, turb: 8.0, ray: 2.8, mie: .005, g: .82, exp: .45, sun: 2.35, sunC: '#ffa15c', hemi: .42,  fog: '#c48d76', amb: .44, moonElev: 17,  moonAz: 78,  moonI: .06, moonFade: .32,  moonC: '#d8e3ff', stars: .1,  cloudCover: .54, cloudOpacity: .86, sunDisc: .08, sunPower: .45 },
+  dawn:  { elev: 4.0,  az: 86,  turb: 8.0, ray: 2.6, mie: .005, g: .80, exp: .46, sun: 2.1,  sunC: '#ffad7a', hemi: .44,  fog: '#bf9e9c', amb: .42, moonElev: 12,  moonAz: 255, moonI: .04, moonFade: .16,  moonC: '#d9e2ff', stars: .12, cloudCover: .56, cloudOpacity: .86, sunDisc: .12, sunPower: .55 },
+  night: { elev: -28, az: 274,  turb: 2,   ray: .38, mie: .002, g: .70, exp: .95,  sun: 0,    sunC: '#ffffff', hemi: .04,  fog: '#0a1221', amb: .035,moonElev: 26,  moonAz: 68,  moonI: .50, moonFade: 1,    moonC: '#dce7ff', stars: 1,    cloudCover: .44, cloudOpacity: .68, sunDisc: .55, sunPower: 1 },
 };
 
 // طبقة السحب على قبة السماء؛ تتشارك مع كيوب-ماب الانعكاس كي يرى الماء والزجاج السماء نفسها.
@@ -23,6 +23,7 @@ const MARINE_CLOUDS = `
   uniform float moonVisible;
   uniform vec3 hazeColor;
   uniform float hazeAmount;
+  uniform float sunDisc;
   float cloudHash(vec2 p) {
     vec3 q = fract(vec3(p.xyx) * .1031);
     q += dot(q, q.yzx + 33.33);
@@ -69,7 +70,7 @@ const MARINE_CLOUDS = `
     rock *= mix(.82, 1., smoothstep(.99984, .99995, md));
     skyColor = mix(skyColor, rock * moonColor, disc * moonVisible * .95);
     float halo = pow(max(md, 0.), 380.) * .14 + pow(max(md, 0.), 38.) * .022;
-    return skyColor + moonTint * halo * moonVisible;
+    return skyColor + moonColor * halo * moonVisible;
   }
   vec3 marineAtmosphere(vec3 color, vec3 dir, vec3 sunDir, vec3 moon, vec3 moonTint, float moonVis) {
     color = addMoon(color, dir);
@@ -95,7 +96,13 @@ export class SkySystem {
     mat.uniforms.moonVisible = { value: 0 };
     mat.uniforms.hazeColor = { value: new THREE.Color('#a9c0d3') };
     mat.uniforms.hazeAmount = { value: .08 };
+    mat.uniforms.sunDisc = { value: .55 };
+    mat.uniforms.sunPower = { value: 1 };
+    mat.vertexShader = mat.vertexShader
+      .replace('varying float vSunE;', 'varying float vSunE;\n\t\tuniform float sunPower;')
+      .replace('vSunE = sunIntensity( dot( vSunDirection, up ) );', 'vSunE = sunIntensity( dot( vSunDirection, up ) ) * sunPower;');
     mat.fragmentShader = mat.fragmentShader.replace('void main() {', `${MARINE_CLOUDS}\nvoid main() {`)
+      .replace('L0 += ( vSunE * 19000.0 * Fex ) * sundisk;', 'L0 += ( vSunE * 19000.0 * Fex ) * sundisk * sunDisc;')
       .replace('vec4( retColor, 1.0 )', 'vec4( marineAtmosphere(retColor, direction, vSunDirection, moonDir, moonColor, moonVisible), 1.0 )');
     this.envScene = new THREE.Scene();
     const s2 = new Sky(); s2.material = this.sky.material; s2.scale.setScalar(45000); this.envScene.add(s2);
@@ -124,6 +131,7 @@ export class SkySystem {
     scene.add(this.sun, this.sun.target, this.hemi, this.moon, this.moon.target);
     // نجوم: كثافة أعلى وإضاءة متلألئة في الجودة العالية، مع شريط خفيف لمجرّة التبانة
     const n = this.low ? 1400 : 3800, p = new Float32Array(n * 3), sz = new Float32Array(n), tone = new Float32Array(n), ph = new Float32Array(n);
+    this.features = { stars: n, cloudOctaves: this.low ? 4 : 7, highClouds: !this.low, moon: true, moonShadow: !this.low, twinkle: true };
     const bandN = new THREE.Vector3(.36, .58, .73).normalize();
     const bu = new THREE.Vector3().crossVectors(bandN, new THREE.Vector3(0, 1, 0)).normalize();
     const bv = new THREE.Vector3().crossVectors(bandN, bu).normalize();
@@ -159,13 +167,21 @@ export class SkySystem {
     g.setAttribute('aPhase', new THREE.BufferAttribute(ph, 1));
     this.starMat = new THREE.ShaderMaterial({
       transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, fog: false, toneMapped: false,
-      uniforms: { uTime: { value: 0 }, uPixel: { value: Math.min(2, renderer.getPixelRatio()) }, uOpacity: { value: 1 } },
-      vertexShader: `attribute float aSize,aTone,aPhase;uniform float uTime,uPixel;varying float vTw,vTone;
-        void main(){vec4 mv=modelViewMatrix*vec4(position,1.);gl_Position=projectionMatrix*mv;float tw=.78+.22*sin(uTime*(.55+aPhase*.3)+aPhase*17.);gl_PointSize=aSize*uPixel*(.85+.15*tw);vTw=tw;vTone=aTone;}`,
-      fragmentShader: `uniform float uOpacity;varying float vTw,vTone;
-        void main(){float d=length(gl_PointCoord-.5);if(d>.5)discard;float a=smoothstep(.5,.04,d);vec3 c=mix(vec3(.80,.89,1.),vec3(1.,.87,.70),vTone);gl_FragColor=vec4(c*vTw*1.35,a*vTw*uOpacity);}`,
+      uniforms: { uTime: { value: 0 }, uPixel: { value: Math.min(2, renderer.getPixelRatio()) }, uOpacity: { value: 1 }, cloudCover: { value: .56 }, cloudTime: { value: 0 }, cloudOpacity: { value: .88 } },
+      vertexShader: `attribute float aSize,aTone,aPhase;uniform float uTime,uPixel;varying float vTw,vTone;varying vec3 vStarDir;
+        void main(){vStarDir=normalize(position);vec4 mv=modelViewMatrix*vec4(position,1.);gl_Position=projectionMatrix*mv;float tw=.78+.22*sin(uTime*(.55+aPhase*.3)+aPhase*17.);gl_PointSize=aSize*uPixel*(.85+.15*tw);vTw=tw;vTone=aTone;}`,
+      fragmentShader: `uniform float uOpacity,cloudCover,cloudTime,cloudOpacity;varying float vTw,vTone;varying vec3 vStarDir;
+        float starHash(vec2 p){vec3 q=fract(vec3(p.xyx)*.1031);q+=dot(q,q.yzx+33.33);return fract((q.x+q.y)*q.z);}
+        float starNoise(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(starHash(i),starHash(i+vec2(1,0)),f.x),mix(starHash(i+vec2(0,1)),starHash(i+1.),f.x),f.y);}
+        void main(){float d=length(gl_PointCoord-.5);if(d>.5)discard;float a=smoothstep(.5,.04,d);vec3 c=mix(vec3(.80,.89,1.),vec3(1.,.87,.70),vTone);
+        vec2 cp=vStarDir.xz/(vStarDir.y+.16)*vec2(2.3,3.7)+vec2(13.,7.)+vec2(cloudTime*.002,cloudTime*.0007);
+        float bank=starNoise(cp)*.58+starNoise(cp*2.07+11.)*.28+starNoise(cp*4.31+19.)*.14;
+        float cov=smoothstep(cloudCover,cloudCover+.24,bank)*smoothstep(.025,.23,vStarDir.y);
+        float fade=1.-cov*cloudOpacity;
+        gl_FragColor=vec4(c*vTw*1.35,a*vTw*uOpacity*fade);}`,
     });
     this.stars = new THREE.Points(g, this.starMat);
+    this.stars.renderOrder = -2; // قبل طبقة السحب الشفافة (‎-1) كي تحجبها السحب لا العكس
     this.stars.visible = false; scene.add(this.stars);
     scene.fog = new THREE.Fog(0xa9c0d3, 200, 6000);
     this.amb = 1;
@@ -186,11 +202,15 @@ export class SkySystem {
     u.cloudSun.value.set(p.sunC);
     u.cloudCover.value = Math.max(.28, Math.min(.86, p.cloudCover - haze * .24));
     u.cloudOpacity.value = Math.min(1, p.cloudOpacity + haze * .10);
+    this.starMat.uniforms.cloudCover.value = u.cloudCover.value;
+    this.starMat.uniforms.cloudOpacity.value = u.cloudOpacity.value;
     u.moonDir.value.copy(this.moonDir);
     u.moonColor.value.set(p.moonC);
     u.moonVisible.value = Math.max(0, p.moonFade * (1 - haze * .75));
     u.hazeColor.value.set(p.fog);
-    u.hazeAmount.value = .06 + haze * .58;
+    u.hazeAmount.value = .02 + haze * .58;
+    u.sunDisc.value = p.sunDisc;
+    u.sunPower.value = p.sunPower;
     this.sun.intensity = p.sun * (1 - haze * .55); this.sun.color.set(p.sunC); this.sun.castShadow = p.sun > 0;
     this.hemi.intensity = p.hemi * (1 - haze * .35);
     this.moon.intensity = p.moonI * (1 - haze * .75); this.moon.color.set(p.moonC);
@@ -202,7 +222,7 @@ export class SkySystem {
     this.scene.fog.color.copy(this.fogColor);
     this.scene.fog.far = lerp(7000, 160, fogAmt); this.scene.fog.near = lerp(250, 8, fogAmt);
     // اتجاه اللمعان على الماء: الشمس نهارًا/غروبًا، والقمر ليلًا
-    if (p.sun > 0) { this.glintDir.copy(this.sunDir); this.glintColor.set(p.sunC); this.glintStrength = 1; }
+    if (p.sun > 0) { this.glintDir.copy(this.sunDir); this.glintColor.set(p.sunC); this.glintStrength = p.sunPower; }
     else { this.glintDir.copy(this.moonDir); this.glintColor.set(p.moonC); this.glintStrength = Math.max(.28, p.moonI * .9); }
     this.cubeCam.update(this.r, this.envScene);
     if (this.envTex) this.envTex.dispose();
@@ -220,5 +240,6 @@ export class SkySystem {
     this.stars.position.copy(camPos);
     this.sky.material.uniforms.cloudTime.value = t;
     this.starMat.uniforms.uTime.value = t;
+    this.starMat.uniforms.cloudTime.value = t;
   }
 }
