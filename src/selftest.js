@@ -7,6 +7,8 @@ import * as THREE from 'three';
 import { S } from './settings.js';
 import { Records } from './training/assess.js';
 import { markInfo, updateMarks } from './world/marks.js';
+import { OCEAN_QUALITY } from './world/ocean.js';
+import { hullAttitude } from './world/motion.js';
 import { fwd, stbd, wrapPi, bearing, clamp, R2D, MS2KN } from './util.js';
 
 const wait = ms => new Promise(r => setTimeout(r, ms));
@@ -43,6 +45,45 @@ export async function runSelfTest(app, opt = {}) {
     ok(T('أضواء العلامات ليلًا تومض بخصائصها', 'Mark lights flash with their characteristics at night'), (() => { let on = 0, off = 0; for (let t = 0; t < 10; t += .1) { updateMarks(app.marks.list, t, app.ocean, true); const n = app.marks.list.filter(m => m.glow.visible).length; if (n) on++; if (n < app.marks.list.length) off++; } updateMarks(app.marks.list, 0, app.ocean, false); return on > 5 && off > 5 && app.marks.list.every(m => !m.glow.visible); })());
     const t0 = performance.now(); for (let i = 0; i < 5; i++) { app.renderer.render(app.scene, app.camera); } gl.finish(); const ms = (performance.now() - t0) / 5;
     ok(T('زمن رسم الإطار', 'Frame render time'), ms < 40, ms.toFixed(1) + T(' مللي ثانية', ' ms'));
+    // ---- جودة البيئة: يتحقق الاختبار من الوضعين العالي والمنخفض عبر تشغيل الاختبار مرة لكل جودة ----
+    const envQ = app.ocean.quality, envHigh = envQ === 'high';
+    ok(T('أوضاع جودة البيئة (عالية/منخفضة)', 'Environment quality modes (high/low)'),
+      OCEAN_QUALITY.high.waves === 7 && OCEAN_QUALITY.low.waves === 5 && app.ocean.W.length === OCEAN_QUALITY[envQ].waves &&
+      app.sky.quality === envQ && app.harbor.quality === envQ && app.marks.quality === envQ && app.life.quality === envQ && app.harbor.scenery.quality === envQ &&
+      app.sky.features.stars === (envHigh ? 3800 : 1400) && app.sky.features.cloudOctaves === (envHigh ? 7 : 4) &&
+      app.sky.features.highClouds === envHigh && app.sky.features.moonShadow === envHigh,
+      `${envQ} — ${app.ocean.W.length} ${T('موجة', 'waves')}، ${app.sky.features.stars} ${T('نجمة', 'stars')}`);
+    ok(T('خصائص الماء حسب الجودة', 'Water features follow the selected quality'),
+      app.ocean.features.extraNormal === envHigh && app.ocean.features.roughReflection === envHigh &&
+      app.ocean.features.subsurface === envHigh && app.ocean.features.windStreaks === envHigh &&
+      app.ocean.features.wakeFoam && app.ocean.features.coastalFoam &&
+      app.ocean.U.uHasN.value === 1 && app.harbor.foam(-130, 0) > .25,
+      `${envQ} — ${T('رغوة ساحل', 'coastal foam')} ${app.harbor.foam(-130, 0).toFixed(2)}`);
+    const ub = app.ocean.U.uBoat.value, ud = app.ocean.U.uBoatDir.value;
+    app.ocean.update(0, app.camera.position, 12, -34, Math.PI / 2, 7);
+    const wakeTest = Math.abs(ub.x - 12) < .001 && Math.abs(ub.y + 34) < .001 && ub.w > .5 && Math.abs(ub.z - 7) < .001 &&
+      Math.abs(ud.x - 1) < .01 && Math.abs(ud.y) < .01 && app.ocean.U.uWake.value > 0;
+    app.ocean.update(0, app.camera.position);
+    ok(T('رغوة المقدمة/المؤخرة تتبع الزورق', 'Bow and stern wake follows the boat'), wakeTest, `${app.ocean.U.uWake.value.toFixed(2)}`);
+    const hd = app.harbor.details.children.length;
+    ok(T('تفاصيل الميناء حسب الجودة', 'Harbour detail follows the selected quality'), envHigh ? hd >= 8 : hd === 0, `${hd} ${T('عنصر', 'items')}`);
+    const markDetail = app.marks.list.every(m => envHigh ? m.tilt.children.length >= 4 : m.tilt.children.length === 3);
+    ok(T('تفاصيل العوامات حسب الجودة', 'Buoy detail follows the selected quality'), markDetail, `${app.marks.list[0].tilt.children.length} ${T('أجزاء', 'parts')}`);
+    ok(T('حياة الميناء: نوارس ويخوت راسية', 'Harbour life: gulls and anchored yachts'),
+      app.life.anchored.length === 3 && app.life.gulls.birds.length === (envHigh ? 22 : 9),
+      `${app.life.gulls.birds.length} ${T('نورس', 'gulls')}، ${app.life.anchored.length} ${T('يخت', 'yachts')}`);
+    S.fog = 0; S.tod = 'night'; app.applyEnv();
+    const moonU = app.sky.sky.material.uniforms;
+    ok(T('سماء الليل: قمر ونجوم وانعكاس وظل', 'Night sky: moon, stars, reflection and shadow'),
+      app.sky.stars.visible && moonU.moonVisible.value > .5 && app.sky.moonDir.y > .2 &&
+      app.ocean.U.uSunDir.value.dot(app.sky.moonDir) > .99 && (envHigh ? app.sky.moon.castShadow : !app.sky.moon.castShadow),
+      `${T('القمر', 'moon')} ${(moonU.moonVisible.value * 100).toFixed(0)}% — ${T('النجوم', 'stars')} ${app.sky.features.stars}`);
+    const flat = { height: () => 0 }, hullBoat = { r: 0, moored: false }, a1 = {}, a0 = {};
+    hullAttitude(flat, 0, 0, 0, 0, hullBoat, 10, [4, 0], a1);
+    hullAttitude(flat, 0, 0, 0, 0, hullBoat, 0, [0, 0], a0);
+    ok(T('حركة الهيكل تتجاوب مع الموج والسرعة والريح', 'Hull motion responds to waves, speed and wind'),
+      a1.pitch > a0.pitch && a1.roll < a0.roll && a1.heave > a0.heave,
+      `${T('ميل', 'pitch')} ${(a1.pitch * R2D).toFixed(1)}° — ${T('جانبي', 'roll')} ${(a1.roll * R2D).toFixed(1)}° — ${T('ارتفاع', 'heave')} ${a1.heave.toFixed(2)} ${T('م', 'm')}`);
     calm();
   });
 
