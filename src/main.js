@@ -181,8 +181,8 @@ const wake = (() => {
   const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g.setAttribute('color', new THREE.BufferAttribute(col, 4)); g.setAttribute('uv', new THREE.BufferAttribute(uv, 2)); g.setIndex(idx);
   // خامة الأثر: رغوة كثيفة على الحافتين (موجتا كلفن) ووسط مضطرب خفيف
   const wc = document.createElement('canvas'); wc.width = 128; wc.height = 256; const wx = wc.getContext('2d'), id = wx.createImageData(128, 256);
-  for (let y = 0; y < 256; y++) for (let x = 0; x < 128; x++) { const u = x / 127, e = Math.exp(-(((u - .08) / .07) ** 2)) + Math.exp(-(((u - .92) / .07) ** 2)), c = .22 * Math.exp(-(((u - .5) / .18) ** 2)), n = Math.random();
-    const a = Math.min(1, (e * (.55 + .45 * n) + c * n * 1.6)) * (n > .25 ? 1 : .4), k = (y * 128 + x) * 4; id.data[k] = id.data[k + 1] = id.data[k + 2] = 255; id.data[k + 3] = a * 255; }
+  for (let y = 0; y < 256; y++) for (let x = 0; x < 128; x++) { const u = x / 127, e = Math.exp(-(((u - .08) / .07) ** 2)) + Math.exp(-(((u - .92) / .07) ** 2)), c = .12 * Math.exp(-(((u - .5) / .18) ** 2)), n = Math.random();
+    const a = Math.min(1, (e * (.5 + .5 * n) + c * n * 1.5)) * (n > .25 ? 1 : .4), k = (y * 128 + x) * 4; id.data[k] = id.data[k + 1] = id.data[k + 2] = 255; id.data[k + 3] = a * 255; }
   wx.putImageData(id, 0, 0); const wt = new THREE.CanvasTexture(wc); wt.wrapT = THREE.RepeatWrapping;
   const m = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ vertexColors: true, map: wt, transparent: true, depthWrite: false, side: THREE.DoubleSide, color: 0xdfeef0 }));
   m.frustumCulled = false; m.renderOrder = 2; scene.add(m);
@@ -200,17 +200,17 @@ const wake = (() => {
         }
       }
       for (const p of pts) { p.x += current[0] * dt; p.z += current[1] * dt; }
-      while (pts.length && t - pts.at(-1).t >= 8) pts.pop();
+      while (pts.length && t - pts.at(-1).t >= 6.5) pts.pop();
       let vAcc = 0;
       for (let i = 0; i < N; i++) {
         const p = pts[Math.min(i, pts.length - 1)];
         if (!p) { col[i * 8 + 3] = col[i * 8 + 7] = 0; continue; }
         const q = pts[Math.min(i + 1, pts.length - 1)], dx = p.x - q.x, dz = p.z - q.z, L = Math.hypot(dx, dz) || 1, age = t - p.t;
-        const w = 1.1 + Math.min(age, 6) * (.5 + p.s * .09), nx = -dz / L * w, nz = dx / L * w;
+        const w = 1.1 + Math.min(age, 4.5) * (.24 + p.s * .04), nx = -dz / L * w, nz = dx / L * w;
         const yl = ocean.height(p.x + nx, p.z + nz, t) + .05, yr = ocean.height(p.x - nx, p.z - nz, t) + .05;
         pos.set([p.x + nx, yl, p.z + nz, p.x - nx, yr, p.z - nz], i * 6);
         vAcc = i ? vAcc + L / 9 : 0; uv.set([0, vAcc, 1, vAcc], i * 4);
-        const a = i >= pts.length ? 0 : clamp(p.s / 6, 0, 1) * Math.max(0, 1 - age / 8) ** 1.5 * .85 * Math.min(1, i / 3);
+        const a = i >= pts.length ? 0 : clamp(p.s / 6, 0, 1) * Math.max(0, 1 - age / 6.5) ** 1.5 * .64 * Math.min(1, i / 3);
         col[i * 8 + 3] = col[i * 8 + 7] = a;
       }
       g.attributes.position.needsUpdate = g.attributes.color.needsUpdate = g.attributes.uv.needsUpdate = true;

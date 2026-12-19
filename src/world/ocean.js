@@ -12,7 +12,7 @@ export const SEAS = [
   { name: T('هادئ', 'Calm'),     amp: [.030, .018, .011, .007, .004, .0025, .0015], len: [38, 24, 15, 9.5, 6, 3.8, 2.5], dir: [0, 24, -30, 52, -58, 16, -42] },
   { name: T('خفيف', 'Slight'),   amp: [.150, .090, .055, .030, .018, .010, .006],   len: [52, 34, 22, 13, 8, 5, 3.2],       dir: [0, 21, -27, 49, -54, 18, -46] },
   { name: T('متوسط', 'Moderate'), amp: [.420, .260, .150, .080, .040, .022, .012],   len: [78, 52, 33, 20, 12, 7.5, 4.6],     dir: [0, 17, -23, 44, -48, 20, -50] },
-  { name: T('مضطرب', 'Rough'),   amp: [.820, .500, .270, .140, .070, .040, .022],   len: [105, 68, 44, 26, 16, 10, 6],        dir: [0, 14, -21, 39, -44, 22, -54] },
+  { name: T('مضطرب', 'Rough'),   amp: [.850, .500, .260, .120, .050, .030, .020],   len: [75, 44, 25, 13, 7, 4.5, 3],          dir: [0, 15, -22, 40, -45, 55, -60] },
 ];
 
 // إعدادات الجودة: كل ما يضيف تكلفة معتبرة يمكن إيقافه من خيار «جودة الرسومات» الموجود.
@@ -77,7 +77,7 @@ export class Ocean {
         float c=a.w*a.z*cos(ph);dx+=c*a.x;dz+=c*a.y;
       }
       h*=f;dx*=f;dz*=f;vF=field.rgb;
-      p.y=h;vW=p;vN=normalize(vec3(-dx,1.,-dz));vCrest=vec2(h,bend*f.g);gl_Position=projectionMatrix*viewMatrix*vec4(p,1.);}`,
+      p.y=h;vW=p;vN=normalize(vec3(-dx,1.,-dz));vCrest=vec2(h,bend*f);gl_Position=projectionMatrix*viewMatrix*vec4(p,1.);}`,
       fragmentShader: `uniform samplerCube uEnv;uniform sampler2D uNrm;uniform vec3 uSunDir,uSunCol,uDeep,uScat,uFog;uniform float uT,uFogN,uFogF,uAmb,uFoamTh,uFoam,uHasN;uniform vec2 uWind;
       uniform vec4 uBoat;uniform vec2 uBoatDir;uniform float uWake;
       varying vec3 vW;varying vec3 vN;varying vec2 vCrest;varying vec3 vF;${NOISE}
@@ -92,7 +92,7 @@ export class Ocean {
         vec2 capillary=(a+b*.7)*(.42*fade)+c*(.25*min(1.,fade*4.));
         #if HIGH_QUALITY
           vec2 fine=texture2D(uNrm,vW.xz*.31-w*.13).rg*2.-1.;
-          capillary+=fine*.15*fade;
+          capillary+=fine*.10*fade;
         #endif
         det=vec3(capillary.x,0.,capillary.y)*mix(.38,1.,vF.g); // داخل الميناء المحمي سطح أنعم يعكس أكثر
       }else{
@@ -110,7 +110,7 @@ export class Ocean {
         // سحب نحو سطح أكثر خشونة: عيّنة ثانية بانحراف طفيف تمنع الانعكاس المرآوي الحاد
         vec3 n2=normalize(n+vec3(det.x,0.,det.z)*.55);
         vec3 r2=reflect(-v,n2);
-        refl=mix(refl,textureCube(uEnv,vec3(r2.x,max(r2.y,.001),r2.z)).rgb,.30);
+        refl=mix(refl,textureCube(uEnv,vec3(r2.x,max(r2.y,.001),r2.z)).rgb,.22);
       #endif
       float crest=clamp(vCrest.x/(uFoamTh*1.6)+.5,0.,1.);
       float dep=vF.r*25.;float sh=1.-smoothstep(.4,6.,dep);sh*=sh;
@@ -128,7 +128,7 @@ export class Ocean {
       float glitter=(pow(sd,600.)*14.+pow(sd,70.)*.35)*smoothstep(0.,.035,r.y);
       col+=uSunCol*glitter*F*step(0.,uSunDir.y);
       // Positive -laplacian isolates sharp crests, not tall, rounded swell.
-      float breaking=smoothstep(.037,.085,vCrest.y)*smoothstep(.24,.59,vCrest.x/uFoamTh);
+      float breaking=smoothstep(.045,.105,vCrest.y)*smoothstep(.28,.62,vCrest.x/uFoamTh);
       float foam=0.;
       if(uFoam>0.&&breaking>0.&&d<650.){
         vec2 drift=vW.xz-w*1.65;
@@ -140,7 +140,7 @@ export class Ocean {
         // خطوط رغوة طويلة تهب مع الريح في البحر المتوسط والمضطرب
         vec2 across=vec2(-uWind.y,uWind.x);
         float streak=noise(vec2(dot(vW.xz,across)*.055,dot(vW.xz,uWind)*.17-uT*.018));
-        foam=max(foam,smoothstep(.64,.86,streak)*uFoam*.20*(1.-smoothstep(260.,650.,d)));
+        foam=max(foam,smoothstep(.68,.90,streak)*uFoam*.12*(1.-smoothstep(260.,650.,d)));
       #endif
       if(dep<1.1){
         float surf=(1.-smoothstep(.15,1.1,dep))*smoothstep(.3,.75,noise(vW.xz*.9+vec2(uT*.4,-uT*.25)))*(.35+.65*(.5+.5*sin(uT*1.3+dep*4.)));
@@ -173,7 +173,7 @@ export class Ocean {
         #endif
         wake*=.42+.58*noise(vW.xz*1.7+vec2(uT*.13,-uT*.17));
         wake*=1.-smoothstep(300.,600.,d);
-        foam=max(foam,wake*min(1.,uWake));
+        foam=max(foam,min(1.,wake*min(1.,uWake)));
       }
       col=mix(col,vec3(.85,.88,.9)*max(uAmb,.08),foam);
       // ظل ملامس خفيف للزورق على الماء في الجودة العالية فقط
