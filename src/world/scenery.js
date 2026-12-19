@@ -111,7 +111,7 @@ function buildLighthouse(root, x, z) {
   const cap = new THREE.Mesh(new THREE.ConeGeometry(1.6, 1.6, 16), mat('#2b2b2b', { metalness: .4 })); cap.position.y = 21; g.add(cap);
   // شعاع دوّار
   const beamGeo = new THREE.ConeGeometry(9, 220, 24, 1, true); beamGeo.translate(0, -110, 0); beamGeo.rotateZ(Math.PI / 2);
-  const beamM = new THREE.MeshBasicMaterial({ color: '#fff3c0', transparent: true, opacity: .07, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, fog: false });
+  const beamM = new THREE.MeshBasicMaterial({ color: '#fff3c0', transparent: true, opacity: .01, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, fog: false });
   const beam = new THREE.Group(); beam.position.y = 19.3; g.add(beam);
   for (const s of [1, -1]) { const b = new THREE.Mesh(beamGeo, beamM); b.rotation.y = s > 0 ? 0 : Math.PI; beam.add(b); }
   beam.visible = false;
@@ -147,7 +147,9 @@ export function buildScenery(scene, root, lowQuality = false) {
     clouds, quality: lowQuality ? 'low' : 'high',
     setLook(sky, tod, fogAmt) {
       const u = clouds.m.uniforms; u.uSun.value.copy(sky.sunDir);
-      if (tod === 'night') { u.uLit.value.set('#2a3242'); u.uShade.value.set('#0b0f17'); u.uAlpha.value = .7; u.uCover.value = .52; }
+      // شعاع المنارة أوضح في الضباب وأرقّ في الهواء الصافي
+      lh.beam.children.forEach(b => { if (b.material) b.material.opacity = .007 + fogAmt * .04; });
+      if (tod === 'night') { u.uLit.value.set('#2a3242'); u.uShade.value.set('#0b0f17'); u.uAlpha.value = .55; u.uCover.value = .59; }
       else if (tod === 'dusk') { u.uLit.value.set('#ffb48a'); u.uShade.value.set('#6a5a6e'); u.uAlpha.value = 1; u.uCover.value = .55; }
       else { u.uLit.value.set('#ffffff'); u.uShade.value.set('#b4c1cf'); u.uAlpha.value = .92; u.uCover.value = .6; } // سماء صافية بسحب ركامية متفرقة
       u.uCover.value -= fogAmt * .25; // ضباب ⇐ سماء ملبّدة
