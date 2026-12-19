@@ -67,6 +67,9 @@ export class UI {
     this.vh.mesh.position.copy(dd.pos); this.vh.mesh.rotation.x = dd.rotX; app.bm.console.add(this.vh.mesh);
     app.xr.rig.add(this.vp.mesh); this.vp.mesh.visible = this.vh.mesh.visible = false;
     app.xr.panels.push(this.vp);
+    // vb: لوحة التعليمات أمام الزورق فوق الزجاج الأمامي (مثبتة على الزورق، بلا أزرار): الخطوة الحالية، تأكيد إتمام الخطوة، ولافتة نهاية التمرين
+    this.vb = new Panel3D(1.3, .42, 1040, 336); this.vb.mesh.position.set(0, 2.2, -1.85); this.vb.mesh.rotation.x = .12;
+    this.vb.mesh.visible = false; app.helmFrame.add(this.vb.mesh); this.vbKey = ''; this.vbSi = null;
     app.xr.onRecenter = () => { this.vpMoved = false; if (this.vp.mesh.visible) this.placeMenu(); };
     this.buildGui();
     if (S.projector) document.body.classList.add('proj');
@@ -229,6 +232,7 @@ ${an && !an.ok ? `<p class="sub" style="margin-top:12px">${T('الإجابة ا�
   // ---------------- النتائج ----------------
   results(r) {
     this.mode = 'results'; this.lastResult = r; this.app.setPaused(true);
+    this.vEnd = { pass: r.pass, score: r.score, title: r.title, until: this.t + 12 }; if (this.app.xr.active) this.app.xr.pulseAll(.8, 300);
     const cats = Object.keys(CATS).map(k => `<div class="catbar"><span>${CATS[k]}</span><div class="bar"><div style="width:${clamp(r.cats[k] * 2.5, 0, 100)}%"></div></div><b>${r.cats[k] ? '−' + r.cats[k] : '✔'}</b></div>`).join('');
     const m = r.metrics, mt = [];
     if (m.stopDist != null) mt.push(`${T('مسافة التوقف الطارئ:', 'Emergency stopping distance:')} ${m.stopDist.toFixed(0)} ${T('م', 'm')}`);
@@ -414,7 +418,8 @@ ${r.notes.length ? `<h2>${T('ملاحظات المدرّب', 'Instructor notes')
 
   // ---------------- لوحات النظارة ----------------
   vrUpdate(sp) {
-    const a = this.app; if (!a.xr.active) { this.vp.mesh.visible = this.vh.mesh.visible = false; return; }
+    const a = this.app; if (!a.xr.active) { this.vp.mesh.visible = this.vh.mesh.visible = this.vb.mesh.visible = false; return; }
+    this.vrBanner();
     const open = this.overlayOpen;
     // عند فتح قائمة: توضع أمام نظر المتدرب أينما كان ينظر
     if (open && !this.vp.mesh.visible) { if (!this.vpMoved || !this.vp.mesh.parent) this.placeMenu(); this.vrDirty = true; }
@@ -446,6 +451,33 @@ ${r.notes.length ? `<h2>${T('ملاحظات المدرّب', 'Instructor notes')
       p.text(`${T('الرياح', 'Wind')} \u200E${S.windKn} kn\u200F  •  ${T('التيار', 'Current')} \u200E${S.curKn} kn\u200F  •  IALA ${S.region}`, W / 2, H - 30, 26, '#9fc3cc', 600, 'center');
       p.end();
     }
+  }
+  // لوحة التعليمات في البحر: تظهر أثناء التمرين فوق مقدمة الزورق، وتعلن إتمام كل خطوة ونهاية التمرين
+  vrBanner() {
+    const a = this.app, r = a.runner, s = r.step, p = this.vb;
+    if (r.active) this.vEnd = null; // تمرين جديد يلغي لافتة النهاية السابقة
+    if (r.active && s) { if (this.vbSi != null && r.si > this.vbSi) { this.vStepOk = this.t + 2.5; a.xr.pulseAll(.4, 120); } this.vbSi = r.si; } else this.vbSi = null;
+    const end = this.vEnd && this.t < this.vEnd.until, ok = this.vStepOk && this.t < this.vStepOk;
+    const show = end || (r.active && s && !this.overlayOpen);
+    p.mesh.visible = !!show; if (!show) { this.vbKey = ''; return; }
+    const live = end ? '' : (s.live || (s.list && s.list[s.cur] ? '▸ ' + s.list[s.cur].label : ''));
+    const key = end ? 'end' + this.vEnd.score : [r.si, ok ? 1 : 0, s.text, live].join('|');
+    if (key === this.vbKey) return; this.vbKey = key;
+    const W = p.W, H = p.H;
+    if (end) {
+      const e = this.vEnd, x = p.begin(e.pass ? 'rgba(14,96,62,.94)' : 'rgba(130,28,28,.94)');
+      p.text('🏁 ' + T('انتهى التمرين', 'Exercise finished'), W / 2, 70, 58, '#fff', 900, 'center');
+      p.text((e.pass ? T('ناجح', 'Passed') : T('غير مجتاز', 'Not passed')) + '  \u200E' + e.score + '%', W / 2, 160, 64, e.pass ? '#bfffdc' : '#ffd0d0', 900, 'center');
+      p.text(T('النتيجة الكاملة في القائمة أمامك', 'Full results are on the menu in front of you'), W / 2, 260, 30, '#f2f2f2', 600, 'center');
+      x.fillStyle = 'rgba(255,255,255,.25)'; x.fillRect(0, H - 10, W, 10); p.end(); return;
+    }
+    const x = p.begin('rgba(4,14,22,.86)');
+    x.fillStyle = ok ? 'rgba(30,150,95,.95)' : 'rgba(60,231,212,.16)'; rr(x, 0, 0, W, 64, 28); x.fill(); x.fillRect(0, 32, W, 32);
+    if (ok) p.text('✔ ' + T('أحسنت — الخطوة التالية', 'Well done — next step'), W / 2, 34, 30, '#fff', 800, 'center');
+    else p.text(r.scn.icon + ' ' + r.scn.title + (r.steps.length > 1 ? `  •  ${T('الخطوة', 'Step')} ${r.si + 1}/${r.steps.length}` : ''), W - 30, 34, 26, '#3ce7d4', 700);
+    const y = p.wrap(s.text || '', W - 30, 104, W - 60, 33, '#ffffff');
+    if (live) p.wrap(live, W - 30, Math.max(y + 4, 250), W - 60, 30, '#ffd27a');
+    p.end();
   }
   // القائمة أمام نظر المتدرب بالبعد والحجم المحفوظين
   placeMenu() { const m = this.vp.mesh; m.scale.setScalar(S.vrMenuScale); this.app.xr.placeInFront(m, S.vrMenuDist, -.08); }

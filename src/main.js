@@ -342,7 +342,7 @@ function frame(now) {
   app.appWind = Math.hypot(app.env.wind[0] - vx, app.env.wind[1] - vz) * 1.943844;
   // xr.update قبل الصوت: البوق يُضغط في النظارة باللمس أو بالعصا (hornVR) ويُسمع في الإطار نفسه
   xr.update(dt, boat);
-  Snd.update(boat, app.appWind, (controls.horn || controls.hornVR) && !app.paused, { waterSpeed, sea: S.sea * ocean.shelter(ix, iz) });
+  Snd.update(boat, app.appWind, (controls.horn || controls.hornVR) && !app.paused, { waterSpeed, sea: S.sea * ocean.shelter(ix, iz), paused: app.paused });
   ui.update(dt);
   if (composer && !renderer.xr.isPresenting) { bloom.strength = app.night ? .85 : .16; bloom.threshold = app.night ? .5 : .92; composer.render(); }
   else renderer.render(scene, camera);

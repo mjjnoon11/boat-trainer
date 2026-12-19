@@ -136,20 +136,23 @@ export const Snd = {
     // مسار صوت المدرّب مستقل عن كتم أصوات المحرك، ومسار البيئة يُخفَض أثناء الكلام
     this.voiceG = c.createGain(); this.voiceG.gain.value = 1.15; this.voiceG.connect(c.destination);
     this.duckG = c.createGain(); this.duckG.connect(this.master);
+    // أصوات المحاكاة (المحرك والمروحة والبحر والريح) تمر عبر simG: تُكتم عند أي إيقاف مؤقت أو قائمة أو نهاية تمرين وتعود عند المتابعة
+    this.simG = c.createGain(); this.simG.connect(this.duckG);
     const comp = c.createDynamicsCompressor(); this.master.connect(comp); comp.connect(c.destination);
     this.nb = noiseBuffer(c, 1, 2);
-    this.engine = engineVoice(c, this.duckG);
-    this.propeller = propellerVoice(c, this.nb, this.duckG);
-    this.ambient = ambientVoices(c, this.duckG);
+    this.engine = engineVoice(c, this.simG);
+    this.propeller = propellerVoice(c, this.nb, this.simG);
+    this.ambient = ambientVoices(c, this.simG);
     this.intake = filteredNoise(c, this.nb, 'bandpass', 1800, 1.2, this.engine.bus, 1.41);
     const ho = c.createOscillator(), ho2 = c.createOscillator(), hg = c.createGain(); ho.type = ho2.type = 'sawtooth'; ho.frequency.value = 330; ho2.frequency.value = 415; hg.gain.value = 0;
     const hf = c.createBiquadFilter(); hf.type = 'lowpass'; hf.frequency.value = 1800; ho.connect(hf); ho2.connect(hf); hf.connect(hg); hg.connect(this.master); ho.start(); ho2.start(); this.hornG = hg;
   },
   set(p, v, tc = .06) { if (this.ctx) p.setTargetAtTime(v, this.ctx.currentTime, tc); },
   mute(on) { S.sound = !on; if (this.master) this.set(this.master.gain, on ? 0 : .9, .05); },
-  // appWind stays in knots. Optional environment: waterSpeed (m/s through water), sea (0–3).
+  // appWind stays in knots. Optional environment: waterSpeed (m/s through water), sea (0–3), paused (mutes the simulation sounds).
   update(b, appWind, horn, environment = undefined) {
     if (!this.ctx) return;
+    const quiet = !!environment?.paused; this.set(this.simG.gain, quiet ? 0 : 1, quiet ? .06 : .25);
     const rpm = bounded(b.rpm, 6500), rev = bounded(rpm / 5800, 1), on = b.engineOn ? 1 : 0;
     const firing = Math.max(16, rpm / 30), load = bounded(Math.abs(b.thrust) / 6000, 1);
     const e = this.engine;
